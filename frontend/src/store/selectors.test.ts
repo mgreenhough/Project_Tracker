@@ -11,6 +11,8 @@ function makeStep(overrides: Partial<Step> = {}): Step {
     stepOrder: 0,
     dueDate: null,
     timerCount: 0,
+    notes: [],
+    attachments: [],
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',
     ...overrides,
