@@ -1,0 +1,35 @@
+{
+  "id": "./",
+  "name": "Project Tracker",
+  "short_name": "Tracker",
+  "description": "Plan projects and track work in Project Tracker.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#090d16",
+  "background_color": "#090d16",
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
+  "icons": [
+    {
+      "src": "./favicon_2.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open Project Tracker",
+      "short_name": "Project Tracker",
+      "url": "./",
+      "icons": [
+        {
+          "src": "./favicon_2.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
+  ]
+}
