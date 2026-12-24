@@ -19,6 +19,7 @@ import type { DraggableAttributes } from '@dnd-kit/core'
 import type { SyntheticListenerMap } from '@dnd-kit/core/dist/hooks/utilities'
 import { StepItem } from './StepItem'
 import { DueDateBadge } from './DueDateBadge'
+import { DatePicker, isValidDueDate } from './DatePicker'
 import { useProjectStore } from '../store/useProjectStore'
 import { useTimerStore } from '../store/useTimerStore'
 import { urgencyLevel, urgencyBorderColor, urgencyBgColor } from '../store/selectors'
@@ -102,10 +103,6 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
     updateProject(id, { title })
   }, 500)
 
-  const debouncedUpdateDate = useDebounce((id: string, dueDate: string | null) => {
-    updateProject(id, { dueDate })
-  }, 800)
-
   useEffect(() => {
     setTitleValue(project.title)
   }, [project.title])
@@ -142,29 +139,10 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
     }
   }, [handleTitleConfirm, handleTitleCancel])
 
-  const handleDateConfirm = useCallback(() => {
-    setEditingDate(false)
-    const trimmed = dateValue.trim()
-    const ddmmyy = /^\d{2}\/\d{2}\/\d{2}$/
-    if (trimmed === '' || ddmmyy.test(trimmed)) {
-      updateProject(project.id, { dueDate: trimmed || null })
-    } else {
-      setDateValue(project.dueDate || '')
-    }
-  }, [project.id, project.dueDate, dateValue, updateProject])
-
   const handleDateCancel = useCallback(() => {
     setEditingDate(false)
     setDateValue(project.dueDate || '')
   }, [project.dueDate])
-
-  const handleDateKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      handleDateConfirm()
-    } else if (e.key === 'Escape') {
-      handleDateCancel()
-    }
-  }, [handleDateConfirm, handleDateCancel])
 
   // Wrapper for actions that require project to be at front
   const requireFront = useCallback((action: () => void) => {
@@ -306,21 +284,20 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
       </div>
 
       {editingDate && isAdmin ? (
-        <input
-          type="text"
+        <DatePicker
           value={dateValue}
-          onChange={(e) => {
-            setDateValue(e.target.value)
-            const trimmed = e.target.value.trim()
-            const ddmmyy = /^\d{2}\/\d{2}\/\d{2}$/
-            if (trimmed === '' || ddmmyy.test(trimmed)) {
-              debouncedUpdateDate(project.id, trimmed || null)
+          onChange={setDateValue}
+          onConfirm={(confirmedValue) => {
+            setEditingDate(false)
+            const trimmed = (confirmedValue ?? dateValue).trim()
+            if (trimmed === '' || isValidDueDate(trimmed)) {
+              updateProject(project.id, { dueDate: trimmed || null })
+            } else {
+              setDateValue(project.dueDate || '')
             }
           }}
-          onBlur={handleDateConfirm}
-          onKeyDown={handleDateKeyDown}
+          onCancel={handleDateCancel}
           placeholder="dd/mm/yy"
-          className="bg-transparent border-b border-neon-blue text-xs font-medium outline-none w-fit text-white"
         />
       ) : (
         <span

@@ -1,12 +1,27 @@
 import { z } from 'zod';
 
+const dueDateSchema = z.string().refine((value) => {
+  const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(value);
+  if (!match) return false;
+
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  let year = Number(match[3]);
+  year += year >= 70 ? 1900 : 2000;
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+}, 'Due date must be a valid dd/mm/yy calendar date');
+
 export const projectCreateSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().max(2000).optional().nullable(),
   priorityIndex: z.number().int().optional(), // Allow negative values for archived projects
   isPublic: z.boolean().optional(),
   isArchived: z.boolean().optional(),
-  dueDate: z.string().regex(/^\d{2}\/\d{2}\/\d{2}$/).nullable().optional(),
+  dueDate: dueDateSchema.nullable().optional(),
   tabId: z.string().optional().nullable(), // Allow any string ID for legacy tabs
 });
 
@@ -17,7 +32,7 @@ export const stepCreateSchema = z.object({
   content: z.string().min(1).max(500),
   stepOrder: z.number().int().min(0).optional(),
   status: z.enum(['CLEAR', 'HOLD_POINT', 'DECISION_POINT', 'COMPLETE']).optional(),
-  dueDate: z.string().regex(/^\d{2}\/\d{2}\/\d{2}$/).nullable().optional(),
+  dueDate: dueDateSchema.nullable().optional(),
   clientId: z.string().uuid().optional(),
 });
 

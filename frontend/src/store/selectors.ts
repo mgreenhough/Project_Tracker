@@ -15,6 +15,18 @@ export type UrgencyLevel = 'high' | 'medium' | 'low'
 
 export const urgencyLevel = (dueDate: string | null): UrgencyLevel | null => {
   if (!dueDate) return null
+  const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(dueDate)
+  if (!match) return null
+  const day = Number(match[1])
+  const month = Number(match[2])
+  let year = Number(match[3])
+  year += year >= 70 ? 1900 : 2000
+  const calendarDate = new Date(year, month - 1, day)
+  if (
+    calendarDate.getFullYear() !== year
+    || calendarDate.getMonth() !== month - 1
+    || calendarDate.getDate() !== day
+  ) return null
   const parsed = parse(dueDate, 'dd/MM/yy', new Date())
   if (isNaN(parsed.getTime())) return null
   const days = differenceInCalendarDays(parsed, new Date())

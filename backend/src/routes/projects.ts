@@ -217,7 +217,7 @@ router.put('/:id', requireAuth, (req: AuthRequest, res) => {
     data.priorityIndex !== undefined ? data.priorityIndex : null,
     data.isPublic !== undefined ? (data.isPublic ? 1 : 0) : null,
     data.isArchived !== undefined ? (data.isArchived ? 1 : 0) : null,
-    data.dueDate !== undefined ? data.dueDate : undefined,
+    data.dueDate !== undefined ? data.dueDate : (existing as any).due_date,
     data.tabId !== undefined ? data.tabId : null,
     now,
     id
@@ -314,7 +314,7 @@ router.put('/:projectId/steps/:stepId', requireAuth, (req: AuthRequest, res) => 
     data.content ?? null,
     data.stepOrder ?? null,
     data.status ?? null,
-    data.dueDate !== undefined ? data.dueDate : undefined,
+    data.dueDate !== undefined ? data.dueDate : (existing as any).due_date,
     now,
     stepId,
     projectId
