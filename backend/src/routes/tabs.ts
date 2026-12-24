@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
 import { requireAuth, optionalAuth, AuthRequest } from '../middleware/auth.js';
 import { tabCreateSchema, tabUpdateSchema } from '../validation/schemas.js';
+import { z } from 'zod';
 
 const router = Router();
 
@@ -32,6 +33,37 @@ router.get('/', optionalAuth, (req: AuthRequest, res) => {
   }
   query += ` ORDER BY sort_order ASC, created_at ASC`;
   const rows = db.prepare(query).all();
+  res.json({ tabs: (rows as any[]).map(rowToTab) });
+});
+
+// PUT /tabs/order — atomically persist the complete order of all tabs
+router.put('/order', requireAuth, (req: AuthRequest, res) => {
+  const parse = z.object({
+    orderedIds: z.array(z.string().min(1)).refine((ids) => new Set(ids).size === ids.length),
+  }).safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: 'Validation failed', details: parse.error.flatten() });
+    return;
+  }
+
+  const currentIds = (db.prepare(`SELECT id FROM tabs`).all() as { id: string }[])
+    .map((tab) => tab.id);
+  const orderedIds = parse.data.orderedIds;
+  if (
+    orderedIds.length !== currentIds.length ||
+    orderedIds.some((id) => !currentIds.includes(id))
+  ) {
+    res.status(409).json({ error: 'Tab list changed; reload before reordering' });
+    return;
+  }
+
+  const updateOrder = db.transaction((ids: string[]) => {
+    const update = db.prepare(`UPDATE tabs SET sort_order = ? WHERE id = ?`);
+    ids.forEach((id, sortOrder) => update.run(sortOrder, id));
+  });
+  updateOrder(orderedIds);
+
+  const rows = db.prepare(`SELECT * FROM tabs ORDER BY sort_order ASC, created_at ASC`).all();
   res.json({ tabs: (rows as any[]).map(rowToTab) });
 });
 
