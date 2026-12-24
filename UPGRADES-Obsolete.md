@@ -613,3 +613,19 @@ Summary of changes:
 - `frontend/src/App.tsx` or project stack component — add tab total investment display
 
 Committed 05/06/26 aabb488
+
+
+- Add notes and attachments for tasks
+  Each task should be expandable with notes and MAYBE attachments (drag and drop a file, it doesnt upload the file but creates a hyperlink to its location?)
+- Tasks have selectable calendar Due Date but Project DD do not? Add same calendar selection for project DD
+- Task DD not highlighting but steps do?
+differnt date priorities have different colour, Task DD not aplying colours?
+- Stop shortcut opening multiple instances
+  When opening project tracker from android phone it opens a new instance in new chrome tab. Is there a way to stop this if there is already one open (should always be)?
+- Default to topdeck Tab and highlight Tab
+- Tab order is not persistant
+  Tried to move Top Deck Tab to far right but the move didnt persist after logout.
+- When moving tiles, remove held one, just show preview
+  There becomes duplicate tiles when moving. i just want to see the active moving one and where it will drop
+- Show active timers top right and highlight them even make the flashing when active?
+- Add "Continue Timer" button to chrome notification (confirm how continuation is actually confirmed already????? might just mean changing "Close" button to  clearer action)
