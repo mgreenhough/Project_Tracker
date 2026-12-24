@@ -196,7 +196,8 @@ class CheckInManager {
       body: `Still working on this task? Select Continue Timer to keep the existing Timer running. It will pause in 2 minutes if you don't respond.`,
       icon: '/favicon.svg',
       requireInteraction: true,
-    })
+      actions: [{ action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' }],
+    } as NotificationOptions & { actions: Array<{ action: string; title: string; icon?: string }> })
     this.notification = notification
     notification.onclick = () => {
       window.focus()
