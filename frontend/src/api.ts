@@ -1,3 +1,5 @@
+import type { Timer } from './types'
+
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.khortech.com.au/api'
 
 function getAccessToken(): string | null {
@@ -220,10 +222,10 @@ export async function refreshAccessToken(refreshToken: string) {
 }
 
 // Timers
-export async function fetchTimers(stepId: string): Promise<{ timers: any[] }> {
+export async function fetchTimers(stepId: string): Promise<{ timers: Timer[] }> {
   const res = await fetchWithAuth(`/timers?stepId=${encodeURIComponent(stepId)}`)
   if (!res.ok) throw await parseErrorBody(res, 'Failed to fetch timers')
-  return (await parseJsonBody(res)) as { timers: any[] }
+  return (await parseJsonBody(res)) as { timers: Timer[] }
 }
 
 export async function createTimer(stepId: string, projectId: string, description: string = '') {
@@ -235,7 +237,7 @@ export async function createTimer(stepId: string, projectId: string, description
   return parseJsonBody(res)
 }
 
-export async function updateTimer(id: string, updates: { description?: string; elapsedSeconds?: number }) {
+export async function updateTimer(id: string, updates: { description?: string; checkInDisabled?: boolean; elapsedSeconds?: number }) {
   const res = await fetchWithAuth(`/timers/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(updates),
@@ -252,12 +254,12 @@ export async function deleteTimer(id: string) {
   return res.status === 204 ? null : parseJsonBody(res)
 }
 
-export async function startTimer(id: string) {
+export async function startTimer(id: string): Promise<{ timers: Timer[] }> {
   const res = await fetchWithAuth(`/timers/${id}/start`, {
     method: 'POST',
   })
   if (!res.ok) throw await parseErrorBody(res, 'Failed to start timer')
-  return parseJsonBody(res)
+  return (await parseJsonBody(res)) as { timers: Timer[] }
 }
 
 export async function stopTimer(id: string) {
