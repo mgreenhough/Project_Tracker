@@ -84,16 +84,18 @@ const SortableTabItem = memo(function SortableTabItem({
     }
   }, [isAdmin, isActive, onSelect, tab.id])
 
-  const style = {
+  const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.4 : 1,
+    opacity: isDragging ? 0 : 1,
+    visibility: isDragging ? 'hidden' : undefined,
   }
 
   return (
     <div
       ref={setNodeRef}
       style={style}
+      data-tab-id={tab.id}
       className={`
         group relative flex items-center gap-2 px-4 py-2 rounded-t-lg text-sm font-medium cursor-pointer
         transition-colors select-none
@@ -192,6 +194,7 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
 
   const [activeId, setActiveId] = useState<string | null>(null)
   const [orderedTabs, setOrderedTabs] = useState<Tab[]>(tabs)
+  const dragStartTabIds = useRef<string[]>(tabs.map((tab) => tab.id))
 
   useEffect(() => {
     setOrderedTabs(tabs)
@@ -226,8 +229,9 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
   }, [removeTab, tabs.length])
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
+    dragStartTabIds.current = orderedTabs.map((tab) => tab.id)
     setActiveId(event.active.id as string)
-  }, [])
+  }, [orderedTabs])
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
     const { active, over } = event
@@ -246,15 +250,25 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
     setActiveId(null)
 
     if (over && active.id !== over.id) {
-      const oldIndex = orderedTabs.findIndex((t) => t.id === active.id)
-      const newIndex = orderedTabs.findIndex((t) => t.id === over.id)
-      const reordered = arrayMove(orderedTabs, oldIndex, newIndex)
-      setOrderedTabs(reordered)
-      void reorderTabs(reordered.map((t) => t.id))
+      const startIds = dragStartTabIds.current
+      const oldIndex = startIds.indexOf(active.id as string)
+      const newIndex = startIds.indexOf(over.id as string)
+      if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) {
+        const reorderedIds = arrayMove(startIds, oldIndex, newIndex)
+        const currentById = new Map(tabs.map((tab) => [tab.id, tab]))
+        const reordered = reorderedIds
+          .map((id) => currentById.get(id))
+          .filter((tab): tab is Tab => !!tab)
+        const reorderedSet = new Set(reorderedIds)
+        setOrderedTabs([...reordered, ...tabs.filter((tab) => !reorderedSet.has(tab.id))])
+        void reorderTabs(reorderedIds)
+      } else {
+        setOrderedTabs(tabs)
+      }
     } else {
       setOrderedTabs(tabs)
     }
-  }, [orderedTabs, reorderTabs, tabs])
+  }, [reorderTabs, tabs])
 
   const handleDragCancel = useCallback(() => {
     setActiveId(null)
