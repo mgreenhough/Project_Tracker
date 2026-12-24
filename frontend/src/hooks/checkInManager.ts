@@ -82,10 +82,10 @@ class CheckInManager {
   setRunningTimer = (timer: RunningTimer | null) => {
     if (!timer) {
       this.clearCheckInTimeouts()
-      this.dismissNotification()
       if (this.snapshot.isCheckInPending && this.runningTimer) {
         this.runningTimer = { ...this.runningTimer, isRunning: false }
       } else {
+        this.dismissNotification()
         this.runningTimer = null
         this.clearAwayInterval()
       }
@@ -124,21 +124,21 @@ class CheckInManager {
     const timer = this.runningTimer
     if (!timer || !this.snapshot.isCheckInPending) return
 
+    const currentTimer = useTimerStore.getState().timers
+      .get(timer.stepId)
+      ?.find((candidate) => candidate.id === timer.id)
+    if (!currentTimer) return
+
     const awaySeconds = this.snapshot.awaySeconds
     this.clearAwayInterval()
     this.setCheckInState(false, 0, null)
     this.runningTimer = { ...timer, isRunning: false }
 
     if (this.snapshot.preferences.includeAwayTime && awaySeconds > 0) {
-      const currentTimer = useTimerStore.getState().timers
-        .get(timer.stepId)
-        ?.find((candidate) => candidate.id === timer.id)
-      if (currentTimer) {
-        const updated = await useTimerStore.getState().updateTimerById(timer.id, timer.stepId, {
-          elapsedSeconds: currentTimer.elapsedSeconds + awaySeconds,
-        })
-        if (!updated) return
-      }
+      const updated = await useTimerStore.getState().updateTimerById(timer.id, timer.stepId, {
+        elapsedSeconds: currentTimer.elapsedSeconds + awaySeconds,
+      })
+      if (!updated) return
     }
 
     await useTimerStore.getState().startTimerById(timer.id, timer.stepId)
@@ -190,27 +190,38 @@ class CheckInManager {
     if (!('Notification' in window) || Notification.permission !== 'granted') return
 
     this.dismissNotification()
-    const notification = new Notification('Check-in Required', {
-      body: `Still working? Timer will pause in 2 minutes if you don't respond.`,
+    const timerId = this.runningTimer?.id
+    if (!timerId) return
+    const notification = new Notification('Continue Timer', {
+      body: `Still working on this task? Select Continue Timer to keep the existing Timer running. It will pause in 2 minutes if you don't respond.`,
       icon: '/favicon.svg',
       requireInteraction: true,
     })
     this.notification = notification
     notification.onclick = () => {
       window.focus()
-      notification.close()
-      this.notification = null
-      this.handleNotificationClick()
+      void this.handleNotificationClick(timerId).finally(() => {
+        notification.close()
+        if (this.notification === notification) this.notification = null
+      })
     }
   }
 
-  private handleNotificationClick() {
-    if (this.gracePeriodTimeout) {
+  private async handleNotificationClick(timerId: string) {
+    const timer = this.runningTimer
+    if (!timer || timer.id !== timerId) return
+
+    if (this.snapshot.isCheckInPending) {
+      await this.resumeTimer()
+      return
+    }
+
+    if (timer.isRunning && this.gracePeriodTimeout) {
       clearTimeout(this.gracePeriodTimeout)
       this.gracePeriodTimeout = null
+      this.setCheckInState(false, 0, null)
+      this.scheduleNextCheckIn()
     }
-    this.setCheckInState(false, 0, null)
-    if (this.runningTimer?.isRunning) this.scheduleNextCheckIn()
   }
 
   private startAwayInterval() {
