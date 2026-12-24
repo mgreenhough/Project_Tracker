@@ -38,6 +38,38 @@ export const stepCreateSchema = z.object({
 
 export const stepUpdateSchema = stepCreateSchema.partial().omit({ projectId: true });
 
+export const stepNoteCreateSchema = z.object({
+  content: z.string().trim().min(1).max(5000),
+});
+
+export const stepNoteUpdateSchema = stepNoteCreateSchema.partial();
+
+export function isValidAttachmentLocation(location: string): boolean {
+  const value = location.trim();
+  if (!value) return false;
+  if (/^(https?:\/\/|mailto:)/i.test(value)) {
+    try {
+      const url = new URL(value);
+      return !!url.protocol && (!!url.hostname || url.protocol === 'mailto:')
+    } catch {
+      return false
+    }
+  }
+  if (/^(\/|\.{1,2}[\\/]|#)/.test(value)) return true
+  if (/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+[\\/])/i.test(value)) return true
+  if (/^file:/i.test(value)) return true
+  return false
+}
+
+export const stepAttachmentCreateSchema = z.object({
+  label: z.string().trim().min(1).max(200),
+  location: z.string().trim().min(1).max(2048).refine(isValidAttachmentLocation, {
+    message: 'Invalid attachment location',
+  }),
+});
+
+export const stepAttachmentUpdateSchema = stepAttachmentCreateSchema.partial();
+
 export const tabCreateSchema = z.object({
   name: z.string().min(1).max(100),
   visibility: z.enum(['public', 'private']).optional(),

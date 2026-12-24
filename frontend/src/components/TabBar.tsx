@@ -26,13 +26,14 @@ interface SortableTabItemProps {
   tab: Tab
   isActive: boolean
   isAdmin: boolean
+  isReordering: boolean
   onSelect: (id: string) => void
   onToggleVisibility: (id: string, visibility: 'public' | 'private') => void
   onDelete: (id: string) => void
 }
 
 const SortableTabItem = memo(function SortableTabItem({
-  tab, isActive, isAdmin, onSelect, onToggleVisibility, onDelete
+  tab, isActive, isAdmin, isReordering, onSelect, onToggleVisibility, onDelete
 }: SortableTabItemProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [nameValue, setNameValue] = useState(tab.name)
@@ -45,7 +46,7 @@ const SortableTabItem = memo(function SortableTabItem({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: tab.id })
+  } = useSortable({ id: tab.id, disabled: isReordering })
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -97,10 +98,12 @@ const SortableTabItem = memo(function SortableTabItem({
         group relative flex items-center gap-2 px-4 py-2 rounded-t-lg text-sm font-medium cursor-pointer
         transition-colors select-none
         ${isActive
-          ? 'bg-gray-800 text-white border-t border-l border-r border-gray-700'
+          ? 'bg-gray-800 text-white border-t border-l border-r border-neon-blue shadow-[0_-2px_12px_rgba(0,200,255,0.2)]'
           : 'bg-gray-900/60 text-gray-400 hover:bg-gray-800/80 hover:text-gray-200'
         }
       `}
+      role="tab"
+      aria-selected={isActive}
       onClick={() => onSelect(tab.id)}
     >
       {isAdmin && (
@@ -178,9 +181,12 @@ interface TabBarProps {
 export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
   const tabs = useTabStore((s) => s.tabs)
   const activeTabId = useTabStore((s) => s.activeTabId)
+  const isReordering = useTabStore((s) => s.isReordering)
+  const tabError = useTabStore((s) => s.error)
   const addTab = useTabStore((s) => s.addTab)
   const removeTab = useTabStore((s) => s.removeTab)
   const setActiveTabId = useTabStore((s) => s.setActiveTabId)
+  const setError = useTabStore((s) => s.setError)
   const updateTabById = useTabStore((s) => s.updateTabById)
   const reorderTabs = useTabStore((s) => s.reorderTabs)
 
@@ -244,9 +250,16 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
       const newIndex = orderedTabs.findIndex((t) => t.id === over.id)
       const reordered = arrayMove(orderedTabs, oldIndex, newIndex)
       setOrderedTabs(reordered)
-      reorderTabs(reordered.map((t) => t.id))
+      void reorderTabs(reordered.map((t) => t.id))
+    } else {
+      setOrderedTabs(tabs)
     }
-  }, [orderedTabs, reorderTabs])
+  }, [orderedTabs, reorderTabs, tabs])
+
+  const handleDragCancel = useCallback(() => {
+    setActiveId(null)
+    setOrderedTabs(tabs)
+  }, [tabs])
 
   const activeTab = activeId ? orderedTabs.find((t) => t.id === activeId) : null
 
@@ -257,8 +270,15 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
     >
-      <div className="flex items-end gap-1 border-b border-gray-700 mb-4 overflow-x-auto scrollbar-thin">
+      {tabError && (
+        <div role="alert" className="mb-2 flex items-center justify-between gap-3 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          <span>{tabError}</span>
+          <button onClick={() => setError(null)} aria-label="Dismiss tab error">×</button>
+        </div>
+      )}
+      <div role="tablist" className="flex items-end gap-1 border-b border-gray-700 mb-4 overflow-x-auto scrollbar-thin">
         <SortableContext
           items={orderedTabs.map((t) => t.id)}
           strategy={horizontalListSortingStrategy}
@@ -269,6 +289,7 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
               tab={tab}
               isActive={tab.id === activeTabId}
               isAdmin={isAdmin}
+              isReordering={isReordering}
               onSelect={handleSelect}
               onToggleVisibility={handleToggleVisibility}
               onDelete={handleDelete}

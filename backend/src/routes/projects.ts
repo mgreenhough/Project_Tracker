@@ -46,6 +46,9 @@ function rowToStep(row: any) {
     stepOrder: row.step_order,
     status: row.status,
     dueDate: row.due_date,
+    notes: [],
+    attachments: [],
+    timerCount: 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -94,10 +97,47 @@ router.get('/', (req, res) => {
     }
   }
 
+  const notesByStep = new Map<string, any[]>();
+  const attachmentsByStep = new Map<string, any[]>();
+  if (stepIds.length > 0) {
+    const placeholders = stepIds.map(() => '?').join(',');
+    const noteRows = db.prepare(
+      `SELECT * FROM step_notes WHERE step_id IN (${placeholders}) ORDER BY created_at ASC`
+    ).all(...stepIds) as any[];
+    for (const row of noteRows) {
+      const arr = notesByStep.get(row.step_id) || [];
+      arr.push({
+        id: row.id,
+        stepId: row.step_id,
+        content: row.content,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      });
+      notesByStep.set(row.step_id, arr);
+    }
+    const attachmentRows = db.prepare(
+      `SELECT * FROM step_attachments WHERE step_id IN (${placeholders}) ORDER BY created_at ASC`
+    ).all(...stepIds) as any[];
+    for (const row of attachmentRows) {
+      const arr = attachmentsByStep.get(row.step_id) || [];
+      arr.push({
+        id: row.id,
+        stepId: row.step_id,
+        label: row.label,
+        location: row.location,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      });
+      attachmentsByStep.set(row.step_id, arr);
+    }
+  }
+
   for (const p of projects) {
     const steps = stepsByProject.get(p.id) || [];
     for (const s of steps) {
       s.timerCount = timerCounts.get(s.id) || 0;
+      s.notes = notesByStep.get(s.id) || [];
+      s.attachments = attachmentsByStep.get(s.id) || [];
     }
     p.steps = steps;
   }
