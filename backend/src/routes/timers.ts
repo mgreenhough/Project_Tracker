@@ -135,47 +135,62 @@ router.delete('/:id', requireAuth, (req: AuthRequest, res) => {
 
 // POST /timers/:id/start — stop any running timers, then start this one
 router.post('/:id/start', requireAuth, (req: AuthRequest, res) => {
-  const { id } = req.params;
+  const id = req.params.id;
+  if (typeof id !== 'string') {
+    res.status(400).json({ error: 'Invalid Timer ID' });
+    return;
+  }
   const now = new Date().toISOString();
+  const startTimer = db.transaction((timerId: string, startedAt: string) => {
+    const existing = db.prepare(`SELECT * FROM timers WHERE id = ?`).get(timerId);
+    if (!existing) return null;
 
-  const existing = db.prepare(`SELECT * FROM timers WHERE id = ?`).get(id);
-  if (!existing) {
+    const runningTimers = db
+      .prepare(`SELECT * FROM timers WHERE is_running = 1`)
+      .all() as any[];
+    const nowTime = new Date(startedAt).getTime();
+
+    for (const timer of runningTimers) {
+      const additionalSeconds = Math.floor(
+        (nowTime - new Date(timer.started_at || startedAt).getTime()) / 1000
+      );
+      const newElapsed = timer.elapsed_seconds + additionalSeconds;
+
+      db.prepare(`
+        UPDATE timers SET
+          is_running = 0,
+          started_at = NULL,
+          elapsed_seconds = ?,
+          updated_at = ?
+        WHERE id = ?
+      `).run(newElapsed, startedAt, timer.id);
+    }
+
+    db.prepare(`
+      UPDATE timers SET
+        is_running = 1,
+        started_at = ?,
+        updated_at = ?
+      WHERE id = ?
+    `).run(startedAt, startedAt, timerId);
+
+    const changedIds = Array.from(new Set([
+      ...runningTimers.map((timer) => timer.id),
+      timerId,
+    ]))
+    const placeholders = changedIds.map(() => '?').join(', ')
+    return db
+      .prepare(`SELECT * FROM timers WHERE id IN (${placeholders})`)
+      .all(...changedIds) as any[];
+  }).immediate;
+
+  const changedTimers = startTimer(id, now);
+  if (!changedTimers) {
     res.status(404).json({ error: 'Timer not found' });
     return;
   }
 
-  // Stop all running timers first
-  const runningTimers = db
-    .prepare(`SELECT * FROM timers WHERE is_running = 1`)
-    .all() as any[];
-
-  for (const timer of runningTimers) {
-    const startedAt = new Date(timer.started_at).getTime();
-    const nowTime = new Date().getTime();
-    const additionalSeconds = Math.floor((nowTime - startedAt) / 1000);
-    const newElapsed = timer.elapsed_seconds + additionalSeconds;
-
-    db.prepare(`
-      UPDATE timers SET
-        is_running = 0,
-        started_at = NULL,
-        elapsed_seconds = ?,
-        updated_at = ?
-      WHERE id = ?
-    `).run(newElapsed, now, timer.id);
-  }
-
-  // Start the requested timer
-  db.prepare(`
-    UPDATE timers SET
-      is_running = 1,
-      started_at = ?,
-      updated_at = ?
-    WHERE id = ?
-  `).run(now, now, id);
-
-  const row = db.prepare(`SELECT * FROM timers WHERE id = ?`).get(id);
-  res.json({ timer: rowToTimer(row) });
+  res.json({ timers: changedTimers.map(rowToTimer) });
 });
 
 // POST /timers/:id/stop — stop a running timer and calculate elapsed time
