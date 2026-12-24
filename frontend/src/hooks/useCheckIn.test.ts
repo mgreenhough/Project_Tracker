@@ -54,6 +54,7 @@ describe('Check-in behavior', () => {
     vi.setSystemTime(new Date('2025-01-01T00:00:00.000Z'))
     localStorage.clear()
     notifications.length = 0
+    FakeNotification.permission = 'granted'
     useTimerStore.setState({
       timers: new Map([['step-a', [{ ...timer }]]]),
       runningTimerId: timer.id,
@@ -153,7 +154,7 @@ describe('Check-in behavior', () => {
     expect(api.stopTimer).toHaveBeenCalledWith('timer-a')
   })
 
-  it('cancels the grace-period pause when the person clicks the notification', async () => {
+  it('offers Continue Timer and keeps the existing running Timer active when clicked during grace', async () => {
     const enabledTimer = { ...timer, checkInDisabled: false }
     useTimerStore.setState({
       timers: new Map([['step-a', [enabledTimer]]]),
@@ -166,6 +167,8 @@ describe('Check-in behavior', () => {
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
     })
     expect(notifications).toHaveLength(1)
+    expect(notifications[0].title).toBe('Continue Timer')
+    expect(notifications[0].options?.body).toContain('Continue Timer')
 
     act(() => {
       notifications[0].onclick?.(new MouseEvent('click'))
@@ -177,11 +180,151 @@ describe('Check-in behavior', () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
     })
     expect(api.stopTimer).not.toHaveBeenCalled()
+    expect(api.startTimer).not.toHaveBeenCalled()
+    expect(useTimerStore.getState().runningTimerId).toBe('timer-a')
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
     })
     expect(notifications).toHaveLength(2)
+  })
+
+  it('resumes only the Check-in-paused Timer from its notification', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimerId: enabledTimer.id,
+    })
+    const settings = renderHook(() => useCheckIn({ manageTimers: false }))
+    act(() => settings.result.current.savePreferences({ includeAwayTime: true }))
+    settings.unmount()
+
+    const { result } = renderHook(() => useCheckIn())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000 + 5000)
+    })
+    expect(result.current.isCheckInPending).toBe(true)
+    expect(useTimerStore.getState().runningTimerId).toBeNull()
+
+    api.startTimer.mockResolvedValue({
+      timers: [{
+        ...enabledTimer,
+        elapsedSeconds: 1835,
+        isRunning: true,
+        startedAt: new Date().toISOString(),
+      }],
+    })
+    vi.spyOn(window, 'focus').mockImplementation(() => {})
+    await act(async () => {
+      notifications[0].onclick?.(new MouseEvent('click'))
+      await Promise.resolve()
+    })
+
+    expect(notifications[0].close).toHaveBeenCalled()
+    expect(api.updateTimer).toHaveBeenCalledWith('timer-a', { elapsedSeconds: 1835 })
+    expect(api.startTimer).toHaveBeenCalledWith('timer-a')
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+      elapsedSeconds: 1835,
+      isRunning: true,
+    })
+  })
+
+  it('keeps the in-app Check-in available when notification permission is denied', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimerId: enabledTimer.id,
+    })
+    FakeNotification.permission = 'denied'
+    const { result } = renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(0)
+    expect(result.current.isCheckInPending).toBe(true)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+      isRunning: false,
+      startedAt: null,
+    })
+  })
+
+  it('keeps the in-app Check-in available when browser notifications are unavailable', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimerId: enabledTimer.id,
+    })
+    Reflect.deleteProperty(window, 'Notification')
+    const { result } = renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(0)
+    expect(result.current.isCheckInPending).toBe(true)
+  })
+
+  it('does not continue a different Timer from a stale notification', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimerId: enabledTimer.id,
+    })
+    renderHook(() => useCheckIn())
+    vi.spyOn(window, 'focus').mockImplementation(() => {})
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
+    })
+    const staleNotification = notifications[0]
+    const otherTimer = {
+      ...enabledTimer,
+      id: 'timer-b',
+      stepId: 'step-b',
+    }
+
+    act(() => {
+      useTimerStore.setState({
+        timers: new Map([['step-b', [otherTimer]]]),
+        runningTimerId: otherTimer.id,
+      })
+    })
+    await act(async () => {
+      staleNotification.onclick?.(new MouseEvent('click'))
+      await Promise.resolve()
+    })
+
+    expect(api.startTimer).not.toHaveBeenCalled()
+    expect(useTimerStore.getState().runningTimerId).toBe('timer-b')
+  })
+
+  it('does not resume a Check-in-paused Timer that no longer exists', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimerId: enabledTimer.id,
+    })
+    const { result } = renderHook(() => useCheckIn())
+    vi.spyOn(window, 'focus').mockImplementation(() => {})
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000)
+    })
+    expect(result.current.isCheckInPending).toBe(true)
+    const notification = notifications[0]
+    act(() => {
+      useTimerStore.setState({ timers: new Map(), runningTimerId: null })
+    })
+
+    await act(async () => {
+      notification.onclick?.(new MouseEvent('click'))
+      await Promise.resolve()
+    })
+
+    expect(api.startTimer).not.toHaveBeenCalled()
   })
 
   it('includes away time on resume only when the preference is enabled', async () => {
