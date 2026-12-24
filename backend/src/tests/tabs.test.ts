@@ -10,6 +10,8 @@ import { initDb } from '../db/database.js'
 let app: express.Express
 let testDb: Database.Database
 let authToken: string
+const originalAdminPasswordHash = process.env.ADMIN_PASSWORD_HASH
+const originalAdminEmail = process.env.ADMIN_EMAIL
 
 function setupTestDb() {
   testDb = new Database(':memory:')
@@ -45,6 +47,10 @@ describe('Tab CRUD', () => {
 
   afterAll(() => {
     if (testDb) testDb.close()
+    if (originalAdminPasswordHash === undefined) delete process.env.ADMIN_PASSWORD_HASH
+    else process.env.ADMIN_PASSWORD_HASH = originalAdminPasswordHash
+    if (originalAdminEmail === undefined) delete process.env.ADMIN_EMAIL
+    else process.env.ADMIN_EMAIL = originalAdminEmail
   })
 
   describe('GET /api/tabs', () => {
@@ -53,6 +59,55 @@ describe('Tab CRUD', () => {
       expect(res.status).toBe(200)
       expect(res.body.tabs.length).toBeGreaterThanOrEqual(1)
       expect(res.body.tabs[0].name).toBe('General')
+    })
+  })
+
+  describe('PUT /api/tabs/order', () => {
+    it('saves and returns the complete tab order', async () => {
+      const work = await request(app)
+        .post('/api/tabs')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ name: 'Work', visibility: 'public' })
+      const home = await request(app)
+        .post('/api/tabs')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ name: 'Home', visibility: 'public' })
+      const originalTabs = (await request(app).get('/api/tabs')).body.tabs
+      const orderedIds = [home.body.tab.id, originalTabs[0].id, work.body.tab.id]
+
+      const save = await request(app)
+        .put('/api/tabs/order')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ orderedIds })
+
+      expect(save.status).toBe(200)
+      expect(save.body.tabs.map((tab: { id: string }) => tab.id)).toEqual(orderedIds)
+      expect(save.body.tabs.map((tab: { sortOrder: number }) => tab.sortOrder)).toEqual([0, 1, 2])
+
+      const reload = await request(app).get('/api/tabs')
+      expect(reload.body.tabs.map((tab: { id: string }) => tab.id)).toEqual(orderedIds)
+    })
+
+    it('rejects an incomplete order without changing persisted order', async () => {
+      const originalTabs = (await request(app).get('/api/tabs')).body.tabs
+
+      const save = await request(app)
+        .put('/api/tabs/order')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ orderedIds: [] })
+
+      expect(save.status).toBe(409)
+      const reload = await request(app).get('/api/tabs')
+      expect(reload.body.tabs.map((tab: { id: string }) => tab.id))
+        .toEqual(originalTabs.map((tab: { id: string }) => tab.id))
+    })
+
+    it('requires admin authentication', async () => {
+      const res = await request(app)
+        .put('/api/tabs/order')
+        .send({ orderedIds: ['00000000-0000-0000-0000-000000000001'] })
+
+      expect(res.status).toBe(401)
     })
   })
 
