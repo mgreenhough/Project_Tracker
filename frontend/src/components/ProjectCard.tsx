@@ -185,6 +185,8 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
       stepOrder: nextOrder,
       dueDate: null,
       timerCount: 0,
+      notes: [],
+      attachments: [],
     })
   }, [project.id, steps, addStep])
 
