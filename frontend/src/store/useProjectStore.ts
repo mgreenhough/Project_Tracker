@@ -86,6 +86,8 @@ export const useProjectStore = create<ProjectStore>()(
             steps: (p.steps || []).map((s: any) => ({
               ...s,
               timerCount: s.timerCount ?? 0,
+              notes: s.notes ?? [],
+              attachments: s.attachments ?? [],
             })),
           }))
           set({ projects, isLoading: false })

@@ -70,6 +70,25 @@ export function initDb(overrideDb?: Database.Database): void {
       FOREIGN KEY (step_id) REFERENCES steps(id) ON DELETE CASCADE,
       FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS step_notes (
+      id TEXT PRIMARY KEY,
+      step_id TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (step_id) REFERENCES steps(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS step_attachments (
+      id TEXT PRIMARY KEY,
+      step_id TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      location TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (step_id) REFERENCES steps(id) ON DELETE CASCADE
+    );
   `);
 
   // Migration: add tab_id column to existing projects table (pre-schema v2)
@@ -90,6 +109,8 @@ export function initDb(overrideDb?: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_timers_step ON timers(step_id);
     CREATE INDEX IF NOT EXISTS idx_timers_project ON timers(project_id);
     CREATE INDEX IF NOT EXISTS idx_timers_running ON timers(is_running) WHERE is_running = 1;
+    CREATE INDEX IF NOT EXISTS idx_step_notes_step ON step_notes(step_id);
+    CREATE INDEX IF NOT EXISTS idx_step_attachments_step ON step_attachments(step_id);
   `);
 
   // Migration: create default "General" tab and assign orphaned projects to it
