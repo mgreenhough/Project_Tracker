@@ -33,6 +33,21 @@ function makeProject(overrides: Partial<Project> = {}): Project {
   }
 }
 
+function makeStep(overrides: Partial<Project['steps'][number]> = {}) {
+  return {
+    id: 'step-1',
+    projectId: 'project-1',
+    content: 'Step',
+    status: 'CLEAR' as const,
+    stepOrder: 0,
+    dueDate: null,
+    timerCount: 0,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
 describe('Project due-date store', () => {
   beforeEach(() => {
     api.updateProjectApi.mockResolvedValue({ project: makeProject({ dueDate: '31/12/26' }) })
@@ -63,5 +78,21 @@ describe('Project due-date store', () => {
 
     expect(useProjectStore.getState().projects[0].dueDate).toBeNull()
     expect(api.updateProjectApi).toHaveBeenCalledWith('project-1', { dueDate: null })
+  })
+
+  it('updates the visible Step due date immediately', () => {
+    useProjectStore.setState({
+      projects: [makeProject({ steps: [makeStep()] })],
+      isAdmin: true,
+      isLoading: false,
+      error: null,
+    })
+    api.updateStep.mockResolvedValue({
+      step: makeStep({ dueDate: '31/12/26' }),
+    })
+
+    useProjectStore.getState().updateStep('project-1', 'step-1', { dueDate: '31/12/26' })
+
+    expect(useProjectStore.getState().projects[0].steps[0].dueDate).toBe('31/12/26')
   })
 })
