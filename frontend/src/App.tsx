@@ -1,5 +1,5 @@
 import { Routes, Route, Link } from 'react-router-dom'
-import { useEffect, memo, useCallback, useState, useMemo } from 'react'
+import { useEffect, memo, useCallback, useState, useMemo, useRef } from 'react'
 import { useAuth } from './hooks/useAuth'
 import { useCheckIn } from './hooks/useCheckIn'
 import { useProjectStore } from './store/useProjectStore'
@@ -11,7 +11,9 @@ import { LoginPage } from './components/LoginPage'
 import { TabBar } from './components/TabBar'
 import { CheckInModal } from './components/CheckInModal'
 import { CheckInSettings } from './components/CheckInSettings'
+import { RunningTimerSummary } from './components/RunningTimerSummary'
 import { fetchTabTotalTime } from './api'
+import { useTimerStore } from './store/useTimerStore'
 
 function SkeletonCard() {
   return (
@@ -35,7 +37,9 @@ const MainLayout = memo(function MainLayout() {
   const reorderProjects = useProjectStore((s) => s.reorderProjects)
   const loadProjects = useProjectStore((s) => s.loadProjects)
   const setError = useProjectStore((s) => s.setError)
-  const { isAdmin, logout, isLoading: authLoading } = useAuth()
+  const { isAdmin, logout, isLoading: authLoading, getValidToken } = useAuth()
+  const loadTimers = useTimerStore((s) => s.loadTimers)
+  const loadedTimerSteps = useRef<Set<string>>(new Set())
 
   const tabs = useTabStore((s) => s.tabs)
   const activeTabId = useTabStore((s) => s.activeTabId)
@@ -57,6 +61,25 @@ const MainLayout = memo(function MainLayout() {
       loadTabs()
     }
   }, [loadProjects, loadTabs, authLoading])
+
+  useEffect(() => {
+    if (authLoading) return
+    let cancelled = false
+    void getValidToken().then((token) => {
+      if (!token || cancelled) return
+      for (const project of projects) {
+        for (const step of project.steps) {
+          if (step.timerCount > 0 && !loadedTimerSteps.current.has(step.id)) {
+            loadedTimerSteps.current.add(step.id)
+            void loadTimers(step.id)
+          }
+        }
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [projects, authLoading, getValidToken, loadTimers])
 
   // Load tab total time when active tab changes
   useEffect(() => {
@@ -103,44 +126,47 @@ const MainLayout = memo(function MainLayout() {
     <div className="min-h-screen bg-gray-950 text-white p-4 md:p-6 overflow-y-auto">
       <TabBar isAdmin={isAdmin} />
 
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col gap-4 mb-6 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex flex-col">
           <h1 className="text-2xl font-bold tracking-tight neon-title">{activeTabName} Project Stack</h1>
           {formattedTabTotal && (
             <span className="text-xs text-gray-400 font-mono mt-1">{formattedTabTotal}</span>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          {authLoading ? (
-            <span className="text-xs text-gray-500">Loading…</span>
-          ) : isAdmin ? (
-            <>
-              <span className="text-xs text-emerald-400 border border-emerald-400/30 px-2 py-1 rounded">Admin</span>
-              <CheckInSettings />
-              <button
-                className="px-4 py-2 bg-neon-blue/20 text-neon-blue border border-neon-blue/40 rounded-lg text-sm font-medium active:bg-neon-blue/30 transition-colors tap-active"
-                onClick={handleAddProject}
-              >
-                + Project
-              </button>
-              <button
-                onClick={logout}
-                className="px-4 py-2 bg-neon-blue/20 text-neon-blue border border-neon-blue/40 rounded-lg text-sm font-medium active:bg-neon-blue/30 transition-colors tap-active"
-              >
-                Logout
-              </button>
-            </>
-          ) : (
-            <>
-              <CheckInSettings />
-              <Link
-                to="/login"
-                className="px-4 py-2 bg-gray-800 text-gray-300 border border-gray-700 rounded-lg text-sm font-medium active:bg-gray-700 transition-colors tap-active"
-              >
-                Login
-              </Link>
-            </>
-          )}
+        <div className="flex min-w-0 flex-col items-stretch gap-3 sm:items-end">
+          <RunningTimerSummary isAdmin={isAdmin} />
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {authLoading ? (
+              <span className="text-xs text-gray-500">Loading…</span>
+            ) : isAdmin ? (
+              <>
+                <span className="text-xs text-emerald-400 border border-emerald-400/30 px-2 py-1 rounded">Admin</span>
+                <CheckInSettings />
+                <button
+                  className="px-4 py-2 bg-neon-blue/20 text-neon-blue border border-neon-blue/40 rounded-lg text-sm font-medium active:bg-neon-blue/30 transition-colors tap-active"
+                  onClick={handleAddProject}
+                >
+                  + Project
+                </button>
+                <button
+                  onClick={logout}
+                  className="px-4 py-2 bg-neon-blue/20 text-neon-blue border border-neon-blue/40 rounded-lg text-sm font-medium active:bg-neon-blue/30 transition-colors tap-active"
+                >
+                  Logout
+                </button>
+              </>
+            ) : (
+              <>
+                <CheckInSettings />
+                <Link
+                  to="/login"
+                  className="px-4 py-2 bg-gray-800 text-gray-300 border border-gray-700 rounded-lg text-sm font-medium active:bg-gray-700 transition-colors tap-active"
+                >
+                  Login
+                </Link>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
