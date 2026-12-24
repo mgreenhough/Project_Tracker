@@ -9,6 +9,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
   type DragOverEvent,
+  type DragCancelEvent,
   DragOverlay,
 } from '@dnd-kit/core'
 import {
@@ -83,16 +84,18 @@ const SortableTabItem = memo(function SortableTabItem({
     }
   }, [isAdmin, isActive, onSelect, tab.id])
 
-  const style = {
+  const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.4 : 1,
+    opacity: isDragging ? 0 : 1,
+    visibility: isDragging ? 'hidden' : undefined,
   }
 
   return (
     <div
       ref={setNodeRef}
       style={style}
+      data-tab-id={tab.id}
       className={`
         group relative flex items-center gap-2 px-4 py-2 rounded-t-lg text-sm font-medium cursor-pointer
         transition-colors select-none
@@ -186,6 +189,7 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
 
   const [activeId, setActiveId] = useState<string | null>(null)
   const [orderedTabs, setOrderedTabs] = useState<Tab[]>(tabs)
+  const dragStartTabs = useRef<Tab[]>(tabs)
 
   useEffect(() => {
     setOrderedTabs(tabs)
@@ -220,8 +224,9 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
   }, [removeTab, tabs.length])
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
+    dragStartTabs.current = orderedTabs
     setActiveId(event.active.id as string)
-  }, [])
+  }, [orderedTabs])
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
     const { active, over } = event
@@ -239,14 +244,28 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
     const { active, over } = event
     setActiveId(null)
 
-    if (over && active.id !== over.id) {
-      const oldIndex = orderedTabs.findIndex((t) => t.id === active.id)
-      const newIndex = orderedTabs.findIndex((t) => t.id === over.id)
-      const reordered = arrayMove(orderedTabs, oldIndex, newIndex)
-      setOrderedTabs(reordered)
-      reorderTabs(reordered.map((t) => t.id))
+    if (over) {
+      const startTabs = dragStartTabs.current
+      const oldIndex = startTabs.findIndex((tab) => tab.id === active.id)
+      const newIndex = startTabs.findIndex((tab) => tab.id === over.id)
+      if (oldIndex >= 0 && newIndex >= 0) {
+        const reordered = arrayMove(startTabs, oldIndex, newIndex)
+        setOrderedTabs(reordered)
+        if (oldIndex !== newIndex) {
+          reorderTabs(reordered.map((tab) => tab.id))
+        }
+      } else {
+        setOrderedTabs(startTabs)
+      }
+    } else {
+      setOrderedTabs(dragStartTabs.current)
     }
-  }, [orderedTabs, reorderTabs])
+  }, [reorderTabs])
+
+  const handleDragCancel = useCallback((_event: DragCancelEvent) => {
+    setOrderedTabs(dragStartTabs.current)
+    setActiveId(null)
+  }, [])
 
   const activeTab = activeId ? orderedTabs.find((t) => t.id === activeId) : null
 
@@ -257,6 +276,7 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
     >
       <div className="flex items-end gap-1 border-b border-gray-700 mb-4 overflow-x-auto scrollbar-thin">
         <SortableContext

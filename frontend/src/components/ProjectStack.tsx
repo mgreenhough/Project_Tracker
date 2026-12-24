@@ -9,6 +9,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
   type DragOverEvent,
+  type DragCancelEvent,
   DragOverlay,
 } from '@dnd-kit/core'
 import {
@@ -101,13 +102,14 @@ const SortableProjectCard = memo(function SortableProjectCard({
   const hasFront = frontProjectId !== null
   const isBackCard = hasFront && !isFront
 
-  const style = {
+  const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
     marginLeft: index === 0 ? 0 : -overlap,
     marginTop: index * -52,
     zIndex,
     opacity: isDragging && !isOverlay ? 0.3 : isBackCard ? 0.4 : 1,
+    visibility: isDragging && !isOverlay ? 'hidden' : undefined,
     ...extraStyle,
   }
 
@@ -123,6 +125,7 @@ const SortableProjectCard = memo(function SortableProjectCard({
       style={style}
       className="relative flex-shrink-0 animate-fade-in-up"
       data-project-card="true"
+      data-project-id={project.id}
       onClick={handleClick}
     >
       <ProjectCard
@@ -143,6 +146,7 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
   const [displayZoom, setDisplayZoom] = useState(() => getStoredZoom())
   const [activeId, setActiveId] = useState<string | null>(null)
   const [orderedProjects, setOrderedProjects] = useState<Project[]>(projects)
+  const dragStartProjects = useRef<Project[]>(projects)
   const [frontProjectId, setFrontProjectId] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const lastPinchDist = useRef<number | null>(null)
@@ -272,8 +276,9 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
   )
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
+    dragStartProjects.current = orderedProjects
     setActiveId(event.active.id as string)
-  }, [])
+  }, [orderedProjects])
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
     const { active, over } = event
@@ -289,21 +294,31 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event
-    console.log('[handleDragEnd] active=', active.id, 'over=', over?.id)
+    const startProjects = dragStartProjects.current
 
     if (over) {
-      // orderedProjects already has the correct live-reordered state from handleDragOver.
-      // Read it via functional update to avoid stale closure, then pass IDs to onReorder.
-      setOrderedProjects((currentItems) => {
-        const ids = currentItems.map((p) => p.id)
-        console.log('[handleDragEnd] calling onReorder with ids:', ids)
-        onReorder(ids)
-        return currentItems
-      })
+      const oldIndex = startProjects.findIndex((project) => project.id === active.id)
+      const newIndex = startProjects.findIndex((project) => project.id === over.id)
+      if (oldIndex >= 0 && newIndex >= 0) {
+        const reordered = arrayMove(startProjects, oldIndex, newIndex)
+        setOrderedProjects(reordered)
+        if (oldIndex !== newIndex) {
+          onReorder(reordered.map((project) => project.id))
+        }
+      } else {
+        setOrderedProjects(startProjects)
+      }
+    } else {
+      setOrderedProjects(startProjects)
     }
 
     setActiveId(null)
   }, [onReorder])
+
+  const handleDragCancel = useCallback((_event: DragCancelEvent) => {
+    setOrderedProjects(dragStartProjects.current)
+    setActiveId(null)
+  }, [])
 
   return (
     <div className="relative">
@@ -330,6 +345,7 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
       >
         <SortableContext
           items={orderedProjects.map((p) => p.id)}
