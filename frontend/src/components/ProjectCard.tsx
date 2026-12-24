@@ -22,7 +22,7 @@ import { DueDateBadge } from './DueDateBadge'
 import { DatePicker, isValidDueDate } from './DatePicker'
 import { useProjectStore } from '../store/useProjectStore'
 import { useTimerStore } from '../store/useTimerStore'
-import { urgencyLevel, urgencyBorderColor, urgencyBgColor } from '../store/selectors'
+import { projectUrgencyLevel, urgencyBorderColor, urgencyBgColor } from '../store/selectors'
 import type { Project } from '../types'
 
 interface ProjectCardProps {
@@ -66,20 +66,10 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
     loadProjectTotal(project.id)
   }, [project.id, loadProjectTotal])
 
-  const projectUrgency = useMemo(() => urgencyLevel(project.dueDate), [project.dueDate])
-  const stepUrgencies = useMemo(
-    () => steps
-      .filter((s) => s.status !== 'COMPLETE')
-      .map((s) => urgencyLevel(s.dueDate)),
-    [steps]
+  const highestUrgency = useMemo(
+    () => projectUrgencyLevel({ ...project, steps }),
+    [project, steps]
   )
-  const highestUrgency = useMemo(() => {
-    const all = [projectUrgency, ...stepUrgencies].filter(Boolean) as Array<'high' | 'medium' | 'low'>
-    if (all.includes('high')) return 'high'
-    if (all.includes('medium')) return 'medium'
-    if (all.includes('low')) return 'low'
-    return null
-  }, [projectUrgency, stepUrgencies])
 
   // Format project total time
   const formattedProjectTotal = useMemo(() => {
