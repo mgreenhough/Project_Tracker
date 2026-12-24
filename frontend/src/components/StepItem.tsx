@@ -255,6 +255,13 @@ export const StepItem = memo(function StepItem({ step, isAdmin, isProjectFront =
 
   const handleAttachmentDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault()
+    const droppedFile = event.dataTransfer.files?.[0]
+    if (droppedFile) {
+      setAttachmentLabel((current) => current || droppedFile.name)
+      setAttachmentLocation(`file:///${droppedFile.name}`)
+      setAttachmentError('')
+      return
+    }
     const droppedLocation = event.dataTransfer.getData('text/uri-list')
       || event.dataTransfer.getData('text/plain')
     if (droppedLocation) setAttachmentLocation(droppedLocation.trim())

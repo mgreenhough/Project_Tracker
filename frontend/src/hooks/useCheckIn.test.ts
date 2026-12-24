@@ -169,6 +169,13 @@ describe('Check-in behavior', () => {
     expect(notifications).toHaveLength(1)
     expect(notifications[0].title).toBe('Continue Timer')
     expect(notifications[0].options?.body).toContain('Continue Timer')
+    expect((notifications[0].options as NotificationOptions & {
+      actions: Array<{ action: string; title: string }>
+    }).actions).toContainEqual({
+      action: 'continue',
+      title: 'Continue Timer',
+      icon: '/favicon.svg',
+    })
 
     act(() => {
       notifications[0].onclick?.(new MouseEvent('click'))
