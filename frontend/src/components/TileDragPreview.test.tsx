@@ -255,24 +255,24 @@ describe('tile drag previews', () => {
 
     fireEvent.click(screen.getByTestId('simulate-drag-start'))
     fireEvent.click(screen.getByTestId('simulate-drag-over'))
-    fireEvent.click(screen.getByTestId('simulate-drag-over-source'))
-    fireEvent.click(screen.getByTestId('simulate-drag-end-on-source'))
+    fireEvent.click(screen.getByTestId('simulate-drag-over'))
+    fireEvent.click(screen.getByTestId('simulate-drag-end'))
 
     expect(getTileOrder(container, '[data-tab-id]', 'data-tab-id')).toEqual(['first', 'second'])
     expect(tabReorder).not.toHaveBeenCalled()
     expect(screen.queryByTestId('drag-overlay')).toBeNull()
   })
 
-  it('restores the committed Tab order when dropped outside the list', () => {
+  it('commits the previewed Tab order when the drag ends without a final target', () => {
     const { container } = render(<TabBar isAdmin />)
 
     fireEvent.click(screen.getByTestId('simulate-drag-start'))
     fireEvent.click(screen.getByTestId('simulate-drag-over'))
     fireEvent.click(screen.getByTestId('simulate-drag-end-outside'))
 
-    expect(getTileOrder(container, '[data-tab-id]', 'data-tab-id')).toEqual(['first', 'second'])
+    expect(getTileOrder(container, '[data-tab-id]', 'data-tab-id')).toEqual(['second', 'first'])
     expect(screen.queryByTestId('drag-overlay')).toBeNull()
-    expect(tabReorder).not.toHaveBeenCalled()
+    expect(tabReorder).toHaveBeenCalledWith(['second', 'first'])
   })
 
   it('restores the committed Project order and removes its preview when cancelled', () => {

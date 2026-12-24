@@ -83,6 +83,7 @@ describe('Check-in behavior', () => {
 
   afterEach(() => {
     cleanup()
+    Reflect.deleteProperty(window.navigator, 'serviceWorker')
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -457,5 +458,76 @@ describe('Check-in behavior', () => {
       startedAt: null,
     })
     expect(api.startTimer).not.toHaveBeenCalled()
+  })
+
+  it('delivers Continue Timer through a service worker when the Notification constructor is unavailable', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimerId: enabledTimer.id,
+    })
+    const showNotification = vi.fn(async () => undefined)
+    let messageHandler: ((event: MessageEvent) => void) | undefined
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn(async () => ({
+          showNotification,
+          getNotifications: vi.fn(async () => []),
+        })),
+        addEventListener: vi.fn((type: string, handler: (event: MessageEvent) => void) => {
+          if (type === 'message') messageHandler = handler
+        }),
+        removeEventListener: vi.fn(),
+      },
+    })
+    class MobileNotification {
+      static permission: NotificationPermission = 'granted'
+      static requestPermission = vi.fn(async () => 'granted' as NotificationPermission)
+      constructor() {
+        throw new TypeError('Use ServiceWorkerRegistration.showNotification() instead')
+      }
+    }
+    vi.stubGlobal('Notification', MobileNotification)
+    renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
+    })
+
+    expect(showNotification).toHaveBeenCalledWith('Continue Timer', expect.objectContaining({
+      actions: [{ action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' }],
+      data: { timerId: 'timer-a' },
+    }))
+
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-continue', timerId: 'timer-a' },
+      }))
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
+    })
+    expect(api.stopTimer).not.toHaveBeenCalled()
+  })
+
+  it('pauses the running Timer with a keepalive request when the browser page closes', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimerId: enabledTimer.id,
+    })
+    renderHook(() => useCheckIn())
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+
+    expect(api.stopTimer).toHaveBeenCalledWith('timer-a', { keepalive: true })
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+      isRunning: false,
+      startedAt: null,
+    })
   })
 })

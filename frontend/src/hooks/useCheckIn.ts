@@ -33,7 +33,13 @@ export function useCheckIn(options: { manageTimers?: boolean } = {}) {
 
   useEffect(() => {
     if (!manageTimers) return
-    return () => checkInManager.cleanup()
+
+    const handlePageHide = () => checkInManager.pauseOnPageHide()
+    window.addEventListener('pagehide', handlePageHide)
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      checkInManager.cleanup()
+    }
   }, [manageTimers])
 
   const seconds = checkInState.awaySeconds
