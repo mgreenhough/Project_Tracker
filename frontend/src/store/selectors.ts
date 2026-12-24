@@ -35,6 +35,20 @@ export const urgencyLevel = (dueDate: string | null): UrgencyLevel | null => {
   return 'low'
 }
 
+export const projectUrgencyLevel = (project: Project): UrgencyLevel | null => {
+  const levels = [
+    urgencyLevel(project.dueDate),
+    ...project.steps
+      .filter((step) => step.status !== 'COMPLETE')
+      .map((step) => urgencyLevel(step.dueDate)),
+  ].filter((level): level is UrgencyLevel => level !== null)
+
+  if (levels.includes('high')) return 'high'
+  if (levels.includes('medium')) return 'medium'
+  if (levels.includes('low')) return 'low'
+  return null
+}
+
 export const urgencyColor = (level: UrgencyLevel | null): string => {
   switch (level) {
     case 'high':
@@ -42,8 +56,10 @@ export const urgencyColor = (level: UrgencyLevel | null): string => {
     case 'medium':
       return 'text-neon-orange'
     case 'low':
-    default:
       return 'text-neon-green'
+    case null:
+    default:
+      return 'text-gray-500'
   }
 }
 
