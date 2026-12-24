@@ -107,6 +107,15 @@ export async function updateTab(id: string, tab: any) {
   return parseJsonBody(res)
 }
 
+export async function saveTabOrder(orderedIds: string[]) {
+  const res = await fetchWithAuth('/tabs/order', {
+    method: 'PUT',
+    body: JSON.stringify({ orderedIds }),
+  })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to save tab order')
+  return parseJsonBody(res) as Promise<{ tabs: any[] }>
+}
+
 export async function deleteTab(id: string) {
   const res = await fetchWithAuth(`/tabs/${id}`, {
     method: 'DELETE',
