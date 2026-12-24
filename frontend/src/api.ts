@@ -107,6 +107,15 @@ export async function updateTab(id: string, tab: any) {
   return parseJsonBody(res)
 }
 
+export async function saveTabOrder(orderedIds: string[]) {
+  const res = await fetchWithAuth('/tabs/order', {
+    method: 'PUT',
+    body: JSON.stringify({ orderedIds }),
+  })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to save tab order')
+  return parseJsonBody(res) as Promise<{ tabs: any[] }>
+}
+
 export async function deleteTab(id: string) {
   const res = await fetchWithAuth(`/tabs/${id}`, {
     method: 'DELETE',
@@ -198,6 +207,66 @@ export async function deleteStepApi(stepId: string) {
   })
   if (!res.ok) throw await parseErrorBody(res, 'Failed to delete step')
   return res.status === 204 ? null : parseJsonBody(res)
+}
+
+export async function fetchStepNotes(stepId: string) {
+  const res = await fetch(`${API_URL}/steps/${stepId}/notes`)
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to fetch Step notes')
+  return parseJsonBody(res) as Promise<{ notes: any[] }>
+}
+
+export async function createStepNote(stepId: string, content: string) {
+  const res = await fetchWithAuth(`/steps/${stepId}/notes`, {
+    method: 'POST',
+    body: JSON.stringify({ content }),
+  })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to add Step note')
+  return parseJsonBody(res)
+}
+
+export async function updateStepNote(stepId: string, noteId: string, content: string) {
+  const res = await fetchWithAuth(`/steps/${stepId}/notes/${noteId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to update Step note')
+  return parseJsonBody(res)
+}
+
+export async function deleteStepNote(stepId: string, noteId: string) {
+  const res = await fetchWithAuth(`/steps/${stepId}/notes/${noteId}`, { method: 'DELETE' })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to delete Step note')
+  return null
+}
+
+export async function fetchStepAttachments(stepId: string) {
+  const res = await fetch(`${API_URL}/steps/${stepId}/attachments`)
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to fetch Step attachments')
+  return parseJsonBody(res) as Promise<{ attachments: any[] }>
+}
+
+export async function createStepAttachment(stepId: string, label: string, location: string) {
+  const res = await fetchWithAuth(`/steps/${stepId}/attachments`, {
+    method: 'POST',
+    body: JSON.stringify({ label, location }),
+  })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to add Step attachment')
+  return parseJsonBody(res)
+}
+
+export async function updateStepAttachment(stepId: string, attachmentId: string, label: string, location: string) {
+  const res = await fetchWithAuth(`/steps/${stepId}/attachments/${attachmentId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ label, location }),
+  })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to update Step attachment')
+  return parseJsonBody(res)
+}
+
+export async function deleteStepAttachment(stepId: string, attachmentId: string) {
+  const res = await fetchWithAuth(`/steps/${stepId}/attachments/${attachmentId}`, { method: 'DELETE' })
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to delete Step attachment')
+  return null
 }
 
 // Auth

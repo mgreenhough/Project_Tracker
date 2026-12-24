@@ -1,12 +1,13 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import type { Tab } from '../types'
-import { fetchTabs, createTab, updateTab, deleteTab } from '../api'
+import { fetchTabs, createTab, updateTab, deleteTab, saveTabOrder } from '../api'
 
 interface TabStoreState {
   tabs: Tab[]
   activeTabId: string | null
   isLoading: boolean
+  isReordering: boolean
   error: string | null
 }
 
@@ -17,7 +18,7 @@ interface TabStoreActions {
   addTab: (tab: Omit<Tab, 'id' | 'createdAt' | 'sortOrder'>) => Promise<Tab | undefined>
   updateTabById: (id: string, updates: Partial<Omit<Tab, 'id' | 'createdAt'>>) => void
   removeTab: (id: string) => void
-  reorderTabs: (orderedIds: string[]) => void
+  reorderTabs: (orderedIds: string[]) => Promise<void>
 }
 
 type TabStore = TabStoreState & TabStoreActions
@@ -28,6 +29,7 @@ export const useTabStore = create<TabStore>()(
       tabs: [],
       activeTabId: null,
       isLoading: false,
+      isReordering: false,
       error: null,
 
       setActiveTabId: (id) => set({ activeTabId: id }),
@@ -44,7 +46,8 @@ export const useTabStore = create<TabStore>()(
           const tabIds = new Set(tabs.map((t) => t.id))
           if (tabs.length > 0) {
             if (!currentActiveId || !tabIds.has(currentActiveId)) {
-              set({ activeTabId: tabs[0].id })
+              const topDeck = tabs.find((tab) => tab.name.trim().toLowerCase() === 'top deck')
+              set({ activeTabId: topDeck?.id ?? tabs[0].id })
             }
           } else {
             set({ activeTabId: null })
@@ -119,7 +122,8 @@ export const useTabStore = create<TabStore>()(
         })
       },
 
-      reorderTabs: (orderedIds) => {
+      reorderTabs: async (orderedIds) => {
+        const previousTabs = get().tabs
         set((state) => {
           const map = new Map(state.tabs.map((t) => [t.id, t]))
           const reordered = orderedIds
@@ -128,12 +132,43 @@ export const useTabStore = create<TabStore>()(
             .map((t, index) => ({ ...t, sortOrder: index }))
           const reorderedIds = new Set(orderedIds)
           const untouched = state.tabs.filter((t) => !reorderedIds.has(t.id))
-          return { tabs: [...reordered, ...untouched] }
+          return { tabs: [...reordered, ...untouched], isReordering: true, error: null }
         })
 
-        orderedIds.forEach((id, index) => {
-          updateTab(id, { sortOrder: index }).catch(() => {})
-        })
+        try {
+          const data = await saveTabOrder(orderedIds)
+          set((state) => {
+            const currentById = new Map(state.tabs.map((tab) => [tab.id, tab]))
+            const serverIds = new Set(data.tabs.map((tab: Tab) => tab.id))
+            const ordered = data.tabs.map((serverTab: Tab) => ({
+              ...(currentById.get(serverTab.id) ?? serverTab),
+              sortOrder: serverTab.sortOrder,
+            }))
+            const localOnly = state.tabs
+              .filter((tab) => !serverIds.has(tab.id))
+              .map((tab, index) => ({ ...tab, sortOrder: data.tabs.length + index }))
+            return { tabs: [...ordered, ...localOnly], isReordering: false }
+          })
+        } catch (err: any) {
+          set((state) => {
+            const currentById = new Map(state.tabs.map((tab) => [tab.id, tab]))
+            const priorIds = new Set(previousTabs.map((tab) => tab.id))
+            const restored = previousTabs
+              .map((tab, sortOrder) => {
+                const current = currentById.get(tab.id)
+                return current ? { ...current, sortOrder } : undefined
+              })
+              .filter((tab): tab is Tab => !!tab)
+            const newTabs = state.tabs
+              .filter((tab) => !priorIds.has(tab.id))
+              .map((tab, index) => ({ ...tab, sortOrder: restored.length + index }))
+            return {
+              tabs: [...restored, ...newTabs],
+              isReordering: false,
+              error: err.message || 'Failed to save tab order',
+            }
+          })
+        }
       },
     }),
     {
