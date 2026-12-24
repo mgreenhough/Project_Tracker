@@ -1,5 +1,22 @@
 export type StepStatus = 'CLEAR' | 'HOLD_POINT' | 'DECISION_POINT' | 'COMPLETE'
 
+export interface StepNote {
+  id: string
+  stepId: string
+  content: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StepAttachment {
+  id: string
+  stepId: string
+  label: string
+  location: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Tab {
   id: string
   name: string
@@ -16,6 +33,8 @@ export interface Step {
   stepOrder: number
   dueDate: string | null
   timerCount: number
+  notes: StepNote[]
+  attachments: StepAttachment[]
   createdAt: string
   updatedAt: string
 }
