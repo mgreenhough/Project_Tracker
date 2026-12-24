@@ -30,8 +30,8 @@ async function getAuthToken(): Promise<string> {
 
 describe('Tab CRUD', () => {
   beforeAll(() => {
+    process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync('admin123', 4)
     process.env.ADMIN_EMAIL = 'admin@example.com'
-    process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync('admin123', 10)
     app = express()
     app.use(express.json())
     app.use('/api/auth', authRoutes)
