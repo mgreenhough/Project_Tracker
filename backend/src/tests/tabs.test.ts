@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import request from 'supertest'
 import express from 'express'
 import Database from 'better-sqlite3'
+import bcrypt from 'bcryptjs'
 import tabRoutes from '../routes/tabs.js'
 import authRoutes from '../routes/auth.js'
 import { initDb } from '../db/database.js'
@@ -29,6 +30,8 @@ async function getAuthToken(): Promise<string> {
 
 describe('Tab CRUD', () => {
   beforeAll(() => {
+    process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync('admin123', 4)
+    process.env.ADMIN_EMAIL = 'admin@example.com'
     app = express()
     app.use(express.json())
     app.use('/api/auth', authRoutes)

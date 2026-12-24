@@ -12,6 +12,21 @@ interface DatePickerProps {
   placeholder?: string
 }
 
+export function isValidDueDate(dateStr: string): boolean {
+  if (!dateStr) return true
+  const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(dateStr)
+  if (!match) return false
+
+  const day = Number(match[1])
+  const month = Number(match[2])
+  let year = Number(match[3])
+  year += year >= 70 ? 1900 : 2000
+  const parsed = new Date(year, month - 1, day)
+  return parsed.getFullYear() === year
+    && parsed.getMonth() === month - 1
+    && parsed.getDate() === day
+}
+
 export function DatePicker({ value, onChange, onConfirm, onCancel, placeholder = 'dd/mm/yy' }: DatePickerProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [calendarPosition, setCalendarPosition] = useState({ top: 0, left: 0 })
@@ -22,9 +37,7 @@ export function DatePicker({ value, onChange, onConfirm, onCancel, placeholder =
   
   // Parse dd/mm/yy to Date
   const parseDate = (dateStr: string): Date | undefined => {
-    if (!dateStr) return undefined
-    const regex = /^\d{2}\/\d{2}\/\d{2}$/
-    if (!regex.test(dateStr)) return undefined
+    if (!dateStr || !isValidDueDate(dateStr)) return undefined
     try {
       const parsed = parse(dateStr, 'dd/MM/yy', new Date())
       return isNaN(parsed.getTime()) ? undefined : parsed

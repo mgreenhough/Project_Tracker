@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { useProjectStore } from '../store/useProjectStore'
 import { useTimerStore } from '../store/useTimerStore'
 import { DueDateBadge } from './DueDateBadge'
-import { DatePicker } from './DatePicker'
+import { DatePicker, isValidDueDate } from './DatePicker'
 import { TimerList } from './TimerList'
 import type { Step } from '../types'
 
@@ -119,8 +119,7 @@ export const StepItem = memo(function StepItem({ step, isAdmin, isProjectFront =
     setEditingDate(false)
     const valueToUse = confirmedValue !== undefined ? confirmedValue : dateValue
     const trimmed = valueToUse.trim()
-    const ddmmyy = /^\d{2}\/\d{2}\/\d{2}$/
-    if (trimmed === '' || ddmmyy.test(trimmed)) {
+    if (trimmed === '' || isValidDueDate(trimmed)) {
       updateStep(step.projectId, step.id, { dueDate: trimmed || null })
     } else {
       setDateValue(step.dueDate || '')
