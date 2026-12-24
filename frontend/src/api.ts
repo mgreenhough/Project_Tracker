@@ -331,9 +331,10 @@ export async function startTimer(id: string): Promise<{ timers: Timer[] }> {
   return (await parseJsonBody(res)) as { timers: Timer[] }
 }
 
-export async function stopTimer(id: string) {
+export async function stopTimer(id: string, options: { keepalive?: boolean } = {}) {
   const res = await fetchWithAuth(`/timers/${id}/stop`, {
     method: 'POST',
+    keepalive: options.keepalive,
   })
   if (!res.ok) throw await parseErrorBody(res, 'Failed to stop timer')
   return parseJsonBody(res)

@@ -28,7 +28,7 @@ interface TimerStoreActions {
 
   // Timer controls
   startTimerById: (id: string, stepId: string) => Promise<void>
-  stopTimerById: (id: string, stepId: string) => Promise<void>
+  stopTimerById: (id: string, stepId: string, options?: { keepalive?: boolean }) => Promise<void>
   resetTimerById: (id: string, stepId: string) => Promise<void>
 
   // Project totals
@@ -280,7 +280,7 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
     }
   },
 
-  stopTimerById: async (id: string, stepId: string) => {
+  stopTimerById: async (id: string, stepId: string, options?: { keepalive?: boolean }) => {
     // Optimistically update UI
     set((state) => {
       const newTimers = new Map(state.timers)
@@ -312,7 +312,9 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
     })
 
     try {
-      const data = await stopTimer(id)
+      const data = options?.keepalive
+        ? await stopTimer(id, { keepalive: true })
+        : await stopTimer(id)
       const updatedTimer = data.timer as Timer
 
       set((state) => {
