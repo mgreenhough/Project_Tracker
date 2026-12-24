@@ -1,0 +1,20 @@
+# Project Tracker
+
+Project Tracker organizes work into prioritized Projects and Steps, with Timers for tracking time spent on work.
+
+## Language
+
+**Project**:
+A collection of prioritized work and its **Steps**.
+
+**Step**:
+A unit of work within a **Project**.
+
+**Timer**:
+A record of time spent on a **Step**. At most one Timer may be running across the application.
+
+**Check-in**:
+A prompt to confirm that a running **Timer** still reflects active work. If unanswered after the grace period, the Timer pauses; the person can resume it or leave it paused, and may choose whether away time counts.
+
+**Check-in disabled**:
+A Timer setting that skips check-in prompts and their automatic pause, allowing the Timer to run continuously.
