@@ -3,7 +3,13 @@
 Status: ready-for-agent
 Category: enhancement
 
-Migrated from GitHub issue #1. This local spec is the source of truth.
+> **Superseded in part (2026-12-30):** Every ticket in `.scratch/multiple-concurrent-timers/issues/` is authoritative wherever this spec or its outstanding tickets conflict with or duplicate concurrent-Timer work. This includes the global single-running-Timer invariant, automatic pausing when another Timer starts, single-running outcomes from concurrent starts, and tests asserting those behaviors.
+>
+> The independent elapsed-time and lifecycle-identity refactors in tickets 01 and 02 are also superseded: those tickets are marked `wontfix` for independent implementation, and their useful target-scoped goals are incorporated into concurrent-Timer ticket 01. Ticket 03, repairing Tab-test authentication, is independent and is not superseded.
+>
+> Non-conflicting lifecycle reconciliation, failure recovery, Check-in, notification, and away-time requirements remain in force alongside the newer spec. Superseded clauses are retained only as implementation history.
+
+Migrated from GitHub issue #1. This local spec records the original lifecycle work and its implementation history, subject to the supersession notice above.
 
 ## Problem Statement
 

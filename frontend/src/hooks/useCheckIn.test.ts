@@ -162,7 +162,7 @@ describe('Check-in behavior', () => {
       runningTimerId: enabledTimer.id,
     })
     const { result } = renderHook(() => useCheckIn())
-    vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
@@ -183,6 +183,7 @@ describe('Check-in behavior', () => {
     })
     expect(notifications[0].close).toHaveBeenCalled()
     expect(result.current.isCheckInPending).toBe(false)
+    expect(focus).not.toHaveBeenCalled()
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000)

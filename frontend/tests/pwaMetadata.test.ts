@@ -46,5 +46,8 @@ describe('PWA launch metadata', () => {
     expect(timerServiceWorker).toContain("addEventListener('notificationclick'")
     expect(timerServiceWorker).toContain("CONTINUE_TIMER_MESSAGE = 'timer-check-in-continue'")
     expect(timerServiceWorker).toContain('client.postMessage({ type: CONTINUE_TIMER_MESSAGE, timerId })')
+    expect(timerServiceWorker).not.toContain('.focus()')
+    expect(timerServiceWorker).not.toContain('clients.openWindow')
+    expect(timerServiceWorker).not.toContain('.navigate(')
   })
 })

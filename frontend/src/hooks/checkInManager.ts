@@ -239,7 +239,6 @@ class CheckInManager {
       const notification = new Notification('Continue Timer', options)
       this.notification = notification
       notification.onclick = () => {
-        window.focus()
         void this.handleNotificationClick(timerId).finally(() => {
           notification.close()
           if (this.notification === notification) this.notification = null

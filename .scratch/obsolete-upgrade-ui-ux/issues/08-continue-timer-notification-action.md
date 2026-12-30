@@ -10,4 +10,5 @@
 - [ ] Continue Timer acts only on the existing running or Check-in-paused Timer.
 - [ ] The notification dismisses after continuation.
 - [ ] The action follows existing away-time preferences.
+- [ ] Continue Timer acts in the background without focusing, opening, or navigating the app.
 - [ ] The in-app Check-in fallback remains usable when notifications are unavailable or denied.

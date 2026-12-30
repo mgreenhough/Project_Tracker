@@ -12,8 +12,5 @@ self.addEventListener('notificationclick', (event) => {
     for (const client of clients) {
       client.postMessage({ type: CONTINUE_TIMER_MESSAGE, timerId })
     }
-    if (clients.length > 0) {
-      await clients[0].focus()
-    }
   })())
 })

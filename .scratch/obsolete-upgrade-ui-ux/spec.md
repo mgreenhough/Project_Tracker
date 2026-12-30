@@ -58,10 +58,10 @@ No item will silently upload or copy files. Attachments are stored as user-enter
 31. As a person installing or opening Project Tracker as a PWA, I want it to use a launch mode that prefers an existing client, so that shortcuts behave predictably.
 32. As a person on a browser that does not support launch reuse, I want opening the app to remain safe and usable, so that browser restrictions do not break the shortcut.
 33. As an administrator, I want to configure the app icon and shortcut metadata, so that launcher and app-style launch experiences are recognizable.
-34. As a person opening the app, I want Top Deck to be the default active Tab when no valid remembered selection exists, so that the primary work view appears first.
+34. As a person opening the app, I want Top Deck to be the default active Tab whenever it is available, so that the primary work view appears first.
 35. As a person opening the app, I want Top Deck to be visibly highlighted when active, so that I can identify the default view.
 36. As an administrator, I want Top Deck to be renamed or hidden only through normal Tab behavior, so that defaulting does not bypass existing controls.
-37. As an administrator, I want the app to remember which Tab was active across logout and reload, so that I return to the same view when possible.
+37. As an administrator, I want a previously remembered non-Top-Deck Tab not to override the startup default, so that opening the app always begins at Top Deck when it is available.
 38. As an administrator, I want Tab order to persist across logout and reload, so that layout changes are retained.
 39. As an administrator, I want the backend to return Tabs in the saved order, so that the frontend does not need a separate persisted layout.
 40. As an administrator, I want reordering Tabs to save only after a successful drag, so that incomplete drags do not alter persisted order.
@@ -86,7 +86,7 @@ No item will silently upload or copy files. Attachments are stored as user-enter
 59. As a person receiving a Check-in notification, I want clicking Continue Timer to keep or resume the existing running Timer, so that active work is not paused unnecessarily.
 60. As a person receiving a Check-in notification, I want away time and notification wording to follow existing Check-in preferences, so that notification behavior matches the in-app rules.
 61. As a person receiving a Check-in notification, I want the notification to close after I continue, so that stale prompts do not remain.
-62. As a person receiving a Check-in notification, I want Continue Timer to confirm the action in the application, so that the Timer's resumed state is visible.
+62. As a person receiving a Check-in notification, I want Continue Timer to act in the background without focusing, opening, or navigating the application, so that I can keep working in my current program.
 63. As an administrator, I want no notification action to silently create or switch Timers, so that accidental notification clicks cannot change the intended work.
 64. As a person using the app, I want the notification fallback to remain usable when browser notifications are unavailable or permission is denied, so that in-app Check-in behavior still works.
 
@@ -100,14 +100,14 @@ No item will silently upload or copy files. Attachments are stored as user-enter
 - Apply a shared due-date urgency calculation to both Projects and Steps. Unfinished Steps contribute to Project urgency; complete Steps do not.
 - Do not alter the urgency thresholds or date format established by the existing due-date selector.
 - Add PWA launch metadata that prefers an existing app client when the browser supports it. Degrade gracefully on browsers that do not support launch reuse; do not claim to control browsers beyond the web platform's capabilities.
-- Define Top Deck as a named Tab or a stable default selection rule. On first use or when the remembered Tab no longer exists, select Top Deck if it exists; otherwise retain the first available Tab.
+- Define Top Deck as a named Tab and the startup selection rule. Whenever Tabs are loaded on startup, select Top Deck if it exists, even when another valid Tab was previously remembered. If Top Deck is absent, retain a valid current selection or fall back to the first available Tab.
 - Make active Tab selection persist separately from Tab order. Tab order remains server-owned and authoritative.
 - Preserve Tab sort order in persisted records and return records in sort order. Reordering will be committed only for the final successful drag result.
 - For tile dragging, keep the source slot occupied only as a drop target while removing the original rendered card, and render exactly one drag overlay. On cancellation or drop, remove the overlay and restore the committed tile order.
 - Keep tile behavior consistent for Projects and Tabs; do not add duplicate drag implementations where the existing drag-and-drop primitives can be reused.
 - Show running Timer summaries in a dedicated top-right app region. The summary is derived from the single authoritative running Timer already owned by the Timer store.
 - Keep elapsed-time presentation live and stop all pulsing or flashing under reduced-motion preferences.
-- Reuse the existing Continue/Resume Timer behavior for notification actions. Notification Continue must act on the existing running or check-in-paused Timer only and must not start a different Timer.
+- Reuse the existing Continue/Resume Timer behavior for notification actions. Notification Continue must act on the existing running or check-in-paused Timer only and must not start a different Timer. It must act in the background without focusing, opening, or navigating the application.
 - The notification action will be named Continue Timer rather than the existing ambiguous Close action. In-app notification fallback remains the primary confirmation path.
 - Changes are grouped behind the existing authentication and authorization rules: only administrators may edit notes, attachment metadata, due dates, Tab order, and tile order.
 
@@ -117,10 +117,10 @@ No item will silently upload or copy files. Attachments are stored as user-enter
 - Test Step notes and attachment metadata through the Step HTTP route and Step UI seam: create, read, update, delete, preserve Step association, reject invalid links, and clear state after reload.
 - Test due dates through Project and Step routes and the shared date presentation: calendar selection, clearing, invalid input, persistence, and matching urgency colors for overdue, soon, and future dates.
 - Test launch reuse at the metadata/configuration seam: verify PWA launch settings are present and that unsupported browsers retain normal navigation.
-- Test Tab behavior through the existing Tab route and Tab store: Top Deck default/highlight, remembered active Tab fallback, persistent reorder after reload, failed reorder rollback, and backend sort-order response.
+- Test Tab behavior through the existing Tab route and Tab store: Top Deck startup precedence and highlight, fallback when Top Deck is absent or the remembered Tab is invalid, persistent reorder after reload, failed reorder rollback, and backend sort-order response.
 - Test tile dragging through component interaction: source card is hidden while dragging, exactly one overlay exists, drop commits the final order, cancel restores the original order, and mouse/touch paths do not leave stale overlays.
 - Test running Timer summaries through the existing Timer store: one running Timer, live elapsed text, pause/continue actions, responsive placement, highlighted state, and reduced-motion behavior.
-- Test notification Continue through the existing Check-in manager seam: notification text/action, correct Timer continuation, notification dismissal, away-time preferences, and no-op behavior when notifications are denied or unavailable.
+- Test notification Continue through the existing Check-in manager seam: notification text/action, correct Timer continuation without focusing or navigating the app, notification dismissal, away-time preferences, and no-op behavior when notifications are denied or unavailable.
 - Prior art includes frontend store tests for Timer lifecycle and Check-in behavior, backend Vitest/Supertest route tests for Tabs and Timers, and existing date and drag-and-drop components.
 
 ## Out of Scope
