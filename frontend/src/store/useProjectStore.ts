@@ -59,6 +59,35 @@ interface ProjectStoreActions {
 
 type ProjectStore = ProjectStoreState & ProjectStoreActions
 
+type PendingStepCreateOutcome = { serverId: string } | { error: unknown }
+
+function registerPendingStepCreate(get: () => ProjectStore, clientId: string): Promise<string> {
+  const pendingPromise = new Promise<string>((resolve, reject) => {
+    get()._pendingCreateResolvers.set(clientId, { resolve, reject })
+  })
+  get().pendingStepCreates.set(clientId, pendingPromise)
+  // Rejection is observed by operation waiters when present.
+  pendingPromise.catch(() => {})
+  return pendingPromise
+}
+
+function settlePendingStepCreate(
+  get: () => ProjectStore,
+  clientId: string,
+  outcome: PendingStepCreateOutcome
+) {
+  const resolver = get()._pendingCreateResolvers.get(clientId)
+  if ('serverId' in outcome) {
+    resolver?.resolve(outcome.serverId)
+    get()._clientStepIds.delete(clientId)
+    get()._stepIdMap.set(clientId, outcome.serverId)
+  } else {
+    resolver?.reject(outcome.error)
+  }
+  get()._pendingCreateResolvers.delete(clientId)
+  get().pendingStepCreates.delete(clientId)
+}
+
 const now = () => new Date().toISOString()
 
 const nextPriorityIndex = (projects: Project[]): number => {
@@ -283,12 +312,7 @@ export const useProjectStore = create<ProjectStore>()(
         // Only send to server if content is not empty (to avoid validation errors)
         // Empty steps will be created on first update
         if (get().isAdmin && newStep.content.trim() !== '') {
-          const pendingPromise = new Promise<string>((resolve, reject) => {
-            get()._pendingCreateResolvers.set(newStep.id, { resolve, reject })
-          })
-          get().pendingStepCreates.set(newStep.id, pendingPromise)
-          // Rejection is observed by operation waiters when present.
-          pendingPromise.catch(() => {})
+          registerPendingStepCreate(get, newStep.id)
           
           try {
             const data = await createStepApi({
@@ -314,21 +338,11 @@ export const useProjectStore = create<ProjectStore>()(
                   : p
               ),
             }))
-            const resolver = get()._pendingCreateResolvers.get(newStep.id)
-            if (resolver) {
-              console.debug('[useProjectStore] addStep: resolving pending', newStep.id, '->', data.step.id)
-              resolver.resolve(data.step.id)
-            }
-            get()._pendingCreateResolvers.delete(newStep.id)
-            get().pendingStepCreates.delete(newStep.id)
-            get()._clientStepIds.delete(newStep.id) // Remove from client IDs since it's now on server
-            get()._stepIdMap.set(newStep.id, data.step.id) // Map client ID → server ID for drag resolution
+            settlePendingStepCreate(get, newStep.id, { serverId: data.step.id })
             return { ...newStep, id: data.step.id }
           } catch (err: any) {
             console.error('[useProjectStore] addStep failed', err)
-            get()._pendingCreateResolvers.get(newStep.id)?.reject(err)
-            get()._pendingCreateResolvers.delete(newStep.id)
-            get().pendingStepCreates.delete(newStep.id)
+            settlePendingStepCreate(get, newStep.id, { error: err })
             set({ error: err.message || 'Failed to create step' })
           }
         }
@@ -364,12 +378,7 @@ export const useProjectStore = create<ProjectStore>()(
               if (isClientId && !hasPendingCreate && step) {
                 // This is an empty step that was never sent to server - create it now
                 console.debug('[useProjectStore] updateStep: creating step on server first', stepId)
-                const pendingPromise = new Promise<string>((resolve, reject) => {
-                  get()._pendingCreateResolvers.set(stepId, { resolve, reject })
-                })
-                get().pendingStepCreates.set(stepId, pendingPromise)
-                // Rejection is observed by operation waiters when present.
-                pendingPromise.catch(() => {})
+                registerPendingStepCreate(get, stepId)
                 
                 const mergedStep = { ...step, ...updates }
                 const data = await createStepApi({
@@ -406,14 +415,7 @@ export const useProjectStore = create<ProjectStore>()(
                   ),
                 }))
                 
-                const resolver = get()._pendingCreateResolvers.get(stepId)
-                if (resolver) {
-                  resolver.resolve(data.step.id)
-                }
-                get()._pendingCreateResolvers.delete(stepId)
-                get().pendingStepCreates.delete(stepId)
-                get()._clientStepIds.delete(stepId) // Remove from client IDs since it's now on server
-                get()._stepIdMap.set(stepId, data.step.id) // Map client ID → server ID for drag resolution
+                settlePendingStepCreate(get, stepId, { serverId: data.step.id })
                 // Step is now created with all updates applied - no need to call update API
                 return
               }
@@ -439,9 +441,7 @@ export const useProjectStore = create<ProjectStore>()(
               await updateStep(projectId, targetId, updates)
             } catch (err: any) {
               console.error('[useProjectStore] updateStep failed', err)
-              get()._pendingCreateResolvers.get(stepId)?.reject(err)
-              get()._pendingCreateResolvers.delete(stepId)
-              get().pendingStepCreates.delete(stepId)
+              settlePendingStepCreate(get, stepId, { error: err })
               set({ error: err.message || 'Failed to update step' })
             }
           })()

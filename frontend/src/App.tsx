@@ -196,8 +196,8 @@ const MainLayout = memo(function MainLayout() {
 
       {/* Check-in modal */}
       <CheckInModal
-        isOpen={isCheckInPending}
-        timer={pendingCheckIn?.timer ?? null}
+        isOpen={isAdmin && isCheckInPending}
+        timer={isAdmin ? pendingCheckIn?.timer ?? null : null}
         formattedAwayTime={formattedAwayTime}
         onResume={resumeTimer}
         onSkip={skipCheckIn}
