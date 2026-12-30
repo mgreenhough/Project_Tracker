@@ -9,9 +9,9 @@ This directory tracks five independent user reports triaged against deployed com
 | Ticket | Category | State | Summary |
 | --- | --- | --- | --- |
 | `01-project-delete-confirmation.md` | bug | needs-info | Establish whether Project deletion fails after the existing confirmation action. |
-| `02-immediate-step-note-creation.md` | bug | ready-for-agent | Reconcile Step identity before creating an immediate Step note. |
-| `03-permanent-top-deck-highlight.md` | enhancement | ready-for-agent | Give Top Deck a permanent pink identity accent distinct from active-Tab cyan. |
-| `04-background-continue-timer.md` | bug | ready-for-agent | Continue a Timer without focusing, opening, or navigating the app. |
+| `02-immediate-step-note-creation.md` | bug | resolved | Reconcile Step identity before creating an immediate Step note. |
+| `03-permanent-top-deck-highlight.md` | enhancement | resolved | Give Top Deck a permanent pink identity accent distinct from active-Tab cyan. |
+| `04-background-continue-timer.md` | bug | resolved | Continue a Timer without focusing, opening, or navigating the app. |
 | `05-horizontal-project-drag-placement.md` | bug | needs-info | Specify deterministic horizontal Project placement before implementation. |
 
 The original raw report file remains unchanged. No external pull requests are part of this batch.

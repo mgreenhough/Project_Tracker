@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 — Give every Timer an independent Check-in; December workflow corrections 04 — Continue a Timer without foregrounding the app.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Each browser notification has a Timer-specific tag and Project/Step work context, so one Timer's notification cannot replace or dismiss another Timer's notification.
 - [ ] Notification action data retains the exact Timer identity, and only a client owning that Timer's active or pending Check-in handles the action.

@@ -2,7 +2,7 @@
 
 # 03: Give Top Deck a permanent identity highlight
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
 Source: `.scratch/ISSUES.md`, item 3, 2026-12-30
 

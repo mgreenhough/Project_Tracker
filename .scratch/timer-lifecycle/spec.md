@@ -1,6 +1,6 @@
 # Make Timer transitions consistent and honor Check-in settings
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
 
 > **Superseded in part (2026-12-30):** Every ticket in `.scratch/multiple-concurrent-timers/issues/` is authoritative wherever this spec or its outstanding tickets conflict with or duplicate concurrent-Timer work. This includes the global single-running-Timer invariant, automatic pausing when another Timer starts, single-running outcomes from concurrent starts, and tests asserting those behaviors.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Discover and display every running Timer.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Becoming visible or receiving window focus refreshes the complete application-wide running snapshot; no polling, server push, or cross-tab leader election is introduced.
 - [ ] Snapshot reconciliation removes stale or duplicate running entries and preserves query-supplied context for records absent from loaded Project/Step arrays.

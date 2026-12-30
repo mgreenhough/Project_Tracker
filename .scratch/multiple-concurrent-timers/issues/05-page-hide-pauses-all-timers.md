@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Discover and display every running Timer.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Closing or hiding the application sends best-effort authenticated keepalive pause handling for every canonically running Timer.
 - [ ] No running Timer is skipped because it was not selected, belonged to another Tab, or was absent from loaded Project/Step arrays.

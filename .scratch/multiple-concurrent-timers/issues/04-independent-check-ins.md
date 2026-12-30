@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Discover and display every running Timer.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Every running Timer has an independent Check-in interval and grace period keyed by Timer identity; starting or changing one Timer does not suppress, restart, or reset another Timer's Check-in effects.
 - [ ] An expired grace period pauses only its associated Timer, leaves every other Timer running, and updates only the corresponding top-right summary.

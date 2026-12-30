@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Starting Timer B through the existing Step controls leaves running Timer A's running state, banked elapsed time, and active-segment start untouched.
 - [ ] Any number of Timers can run concurrently, and two starts submitted close together persist both running states without an arbitrary concurrency limit.

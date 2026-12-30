@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Record overlapping Timers through existing Step controls.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] One authenticated application-wide running-Timer query returns all and only persisted running Timers with Project and Step display context, without one request per summary or dependence on the normal Project response.
 - [ ] Discovery includes running work across Tabs and mounted/unmounted Step rows, regardless of Project visibility, archive state, or soft-deleted state; public viewers receive no new Timer data or editing controls.

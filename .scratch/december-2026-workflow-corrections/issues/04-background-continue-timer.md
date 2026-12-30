@@ -2,7 +2,7 @@
 
 # 04: Continue a Timer without foregrounding the app
 
-Status: ready-for-agent
+Status: resolved
 Category: bug
 Source: `.scratch/ISSUES.md`, item 4, 2026-12-30
 

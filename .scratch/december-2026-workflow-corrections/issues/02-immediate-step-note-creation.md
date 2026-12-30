@@ -2,7 +2,7 @@
 
 # 02: Add a note immediately after creating a Step
 
-Status: ready-for-agent
+Status: resolved
 Category: bug
 Source: `.scratch/ISSUES.md`, item 2, 2026-12-30
 
