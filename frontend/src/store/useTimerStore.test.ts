@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Timer } from '../types'
 
 const api = vi.hoisted(() => ({
@@ -34,11 +34,6 @@ function makeTimer(overrides: Partial<Timer> & Pick<Timer, 'id' | 'stepId'>): Ti
 }
 
 describe('Timer lifecycle store', () => {
-  const stoppedTimer = makeTimer({
-    id: 'timer-a',
-    stepId: 'step-a',
-    elapsedSeconds: 41,
-  })
   const runningTimer = makeTimer({
     id: 'timer-b',
     stepId: 'step-b',
@@ -47,17 +42,21 @@ describe('Timer lifecycle store', () => {
   })
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2025-01-01T00:00:10.000Z'))
+    const timerA = makeTimer({
+      id: 'timer-a',
+      stepId: 'step-a',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:00.000Z',
+      elapsedSeconds: 30,
+    })
     useTimerStore.setState({
       timers: new Map([
-        ['step-a', [makeTimer({
-          id: 'timer-a',
-          stepId: 'step-a',
-          isRunning: true,
-          startedAt: '2025-01-01T00:00:00.000Z',
-          elapsedSeconds: 30,
-        })]],
+        ['step-a', [timerA]],
         ['step-b', [makeTimer({ id: 'timer-b', stepId: 'step-b', elapsedSeconds: 12 })]],
       ]),
+      runningTimers: new Map([[timerA.id, timerA]]),
       runningTimerId: 'timer-a',
       projectTotals: new Map(),
       isLoading: false,
@@ -67,25 +66,42 @@ describe('Timer lifecycle store', () => {
     api.fetchProjectTotalTime.mockResolvedValue({ totalSeconds: 0 })
   })
 
-  it('reconciles every Timer returned by a successful start', async () => {
-    api.startTimer.mockResolvedValue({ timers: [stoppedTimer, runningTimer] })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
-    await useTimerStore.getState().startTimerById('timer-b', 'step-b')
+  it('merges a one-record start response without stopping or dropping another running Timer', async () => {
+    const originalA = useTimerStore.getState().timers.get('step-a')?.[0]
+    api.startTimer.mockResolvedValue({ timers: [runningTimer] })
+
+    await useTimerStore.getState().startTimerById({ id: 'timer-b', stepId: 'step-b' })
 
     const state = useTimerStore.getState()
-    expect(state.timers.get('step-a')?.[0]).toMatchObject({
-      id: 'timer-a',
-      isRunning: false,
-      startedAt: null,
-      elapsedSeconds: 41,
-    })
+    expect(state.timers.get('step-a')?.[0]).toEqual(originalA)
     expect(state.timers.get('step-b')?.[0]).toMatchObject({
       id: 'timer-b',
       isRunning: true,
       startedAt: '2025-01-01T00:00:00.000Z',
     })
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-a', 'timer-b'])
     expect(state.runningTimerId).toBe('timer-b')
     expect(state.error).toBeNull()
+  })
+
+  it('does not restart an already-running Timer while its start request is pending', async () => {
+    const original = useTimerStore.getState().timers.get('step-a')?.[0]!
+    let finishStart!: (value: { timers: Timer[] }) => void
+    api.startTimer.mockImplementation(() => new Promise<{ timers: Timer[] }>((resolve) => {
+      finishStart = resolve
+    }))
+
+    const pending = useTimerStore.getState().startTimerById({ id: original.id, stepId: original.stepId })
+
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toBe(original)
+    expect(useTimerStore.getState().runningTimers.get(original.id)).toBe(original)
+    finishStart({ timers: [original] })
+    await pending
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toBe(original)
   })
 
   it('refreshes known Step timers and reports the error when starting fails', async () => {
@@ -101,17 +117,18 @@ describe('Timer lifecycle store', () => {
       timers: stepId === 'step-a' ? [canonicalTimer] : [makeTimer({ id: 'timer-b', stepId: 'step-b' })],
     }))
 
-    await useTimerStore.getState().startTimerById('timer-b', 'step-b')
+    await useTimerStore.getState().startTimerById({ id: 'timer-b', stepId: 'step-b' })
     await vi.waitFor(() => {
       expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(true)
     })
 
     const state = useTimerStore.getState()
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-a'])
     expect(state.runningTimerId).toBe('timer-a')
     expect(state.error).toBe('Network unavailable')
   })
 
-  it('preserves the elapsed time returned when stopping a Timer', async () => {
+  it('preserves returned elapsed time and another running Timer when stopping a target', async () => {
     const running = makeTimer({
       id: 'timer-a',
       stepId: 'step-a',
@@ -120,24 +137,49 @@ describe('Timer lifecycle store', () => {
       elapsedSeconds: 30,
     })
     useTimerStore.setState({
-      timers: new Map([['step-a', [running]]]),
+      timers: new Map([
+        ['step-a', [running]],
+        ['step-b', [runningTimer]],
+      ]),
+      runningTimers: new Map([
+        [running.id, running],
+        [runningTimer.id, runningTimer],
+      ]),
       runningTimerId: running.id,
     })
-    api.stopTimer.mockResolvedValue({
-      timer: { ...running, isRunning: false, startedAt: null, elapsedSeconds: 40 },
-    })
+    let finishStop!: (value: { timer: Timer }) => void
+    api.stopTimer.mockImplementation(() => new Promise<{ timer: Timer }>((resolve) => {
+      finishStop = resolve
+    }))
 
-    await useTimerStore.getState().stopTimerById(running.id, running.stepId)
+    const pending = useTimerStore.getState().stopTimerById({ id: running.id, stepId: running.stepId })
 
-    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+    const optimistic = useTimerStore.getState()
+    expect(optimistic.timers.get('step-a')?.[0]).toMatchObject({
       elapsedSeconds: 40,
       isRunning: false,
       startedAt: null,
     })
-    expect(useTimerStore.getState().runningTimerId).toBeNull()
+    expect(optimistic.timers.get('step-b')?.[0]).toEqual(runningTimer)
+    expect(Array.from(optimistic.runningTimers.keys())).toEqual(['timer-b'])
+
+    finishStop({
+      timer: { ...running, isRunning: false, startedAt: null, elapsedSeconds: 40 },
+    })
+    await pending
+
+    const state = useTimerStore.getState()
+    expect(state.timers.get('step-a')?.[0]).toMatchObject({
+      elapsedSeconds: 40,
+      isRunning: false,
+      startedAt: null,
+    })
+    expect(state.timers.get('step-b')?.[0]).toEqual(runningTimer)
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-b'])
+    expect(state.runningTimerId).toBe('timer-b')
   })
 
-  it('resets a Timer to zero and clears its running state', async () => {
+  it('resets only the target Timer and preserves another running Timer', async () => {
     const running = makeTimer({
       id: 'timer-a',
       stepId: 'step-a',
@@ -146,20 +188,96 @@ describe('Timer lifecycle store', () => {
       elapsedSeconds: 42,
     })
     useTimerStore.setState({
-      timers: new Map([['step-a', [running]]]),
+      timers: new Map([
+        ['step-a', [running]],
+        ['step-b', [runningTimer]],
+      ]),
+      runningTimers: new Map([
+        [running.id, running],
+        [runningTimer.id, runningTimer],
+      ]),
       runningTimerId: running.id,
     })
     api.resetTimer.mockResolvedValue({
       timer: { ...running, elapsedSeconds: 0, isRunning: false, startedAt: null },
     })
 
-    await useTimerStore.getState().resetTimerById(running.id, running.stepId)
+    await useTimerStore.getState().resetTimerById({ id: running.id, stepId: running.stepId })
 
-    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+    const state = useTimerStore.getState()
+    expect(state.timers.get('step-a')?.[0]).toMatchObject({
       elapsedSeconds: 0,
       isRunning: false,
       startedAt: null,
     })
-    expect(useTimerStore.getState().runningTimerId).toBeNull()
+    expect(state.timers.get('step-b')?.[0]).toEqual(runningTimer)
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-b'])
+    expect(state.runningTimerId).toBe('timer-b')
+  })
+
+  it('deletes only the target Timer from loaded and running state', async () => {
+    const timerA = useTimerStore.getState().timers.get('step-a')?.[0]!
+    const timerB = makeTimer({
+      id: 'timer-b',
+      stepId: 'step-b',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:10.000Z',
+      elapsedSeconds: 12,
+    })
+    useTimerStore.setState({
+      timers: new Map([
+        ['step-a', [timerA]],
+        ['step-b', [timerB]],
+      ]),
+      runningTimers: new Map([
+        [timerA.id, timerA],
+        [timerB.id, timerB],
+      ]),
+      runningTimerId: timerB.id,
+    })
+    api.deleteTimer.mockResolvedValue(null)
+
+    await useTimerStore.getState().removeTimer({ id: timerB.id, stepId: timerB.stepId })
+
+    const state = useTimerStore.getState()
+    expect(state.timers.get('step-a')?.[0]).toEqual(timerA)
+    expect(state.timers.get('step-b')).toEqual([])
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-a'])
+    expect(state.runningTimerId).toBe('timer-a')
+    expect(api.deleteTimer).toHaveBeenCalledWith('timer-b')
+  })
+
+  it('restores all authoritative running Timers and reports a failed delete', async () => {
+    const timerA = useTimerStore.getState().timers.get('step-a')?.[0]!
+    const timerB = makeTimer({
+      id: 'timer-b',
+      stepId: 'step-b',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:10.000Z',
+      elapsedSeconds: 12,
+    })
+    useTimerStore.setState({
+      timers: new Map([
+        ['step-a', [timerA]],
+        ['step-b', [timerB]],
+      ]),
+      runningTimers: new Map([
+        [timerA.id, timerA],
+        [timerB.id, timerB],
+      ]),
+      runningTimerId: timerB.id,
+    })
+    api.deleteTimer.mockRejectedValue(new Error('Delete unavailable'))
+    api.fetchTimers.mockImplementation(async (stepId: string) => ({
+      timers: stepId === 'step-a' ? [timerA] : [timerB],
+    }))
+
+    await useTimerStore.getState().removeTimer({ id: timerB.id, stepId: timerB.stepId })
+
+    const state = useTimerStore.getState()
+    expect(state.timers.get('step-a')?.[0]).toEqual(timerA)
+    expect(state.timers.get('step-b')?.[0]).toEqual(timerB)
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-a', 'timer-b'])
+    expect(state.error).toBe('Delete unavailable')
   })
 })

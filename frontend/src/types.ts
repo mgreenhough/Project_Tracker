@@ -66,3 +66,5 @@ export interface Timer {
   createdAt: string
   updatedAt: string
 }
+
+export type TimerIdentity = Pick<Timer, 'id' | 'stepId'>

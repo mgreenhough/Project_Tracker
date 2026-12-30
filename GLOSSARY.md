@@ -11,7 +11,7 @@ A collection of prioritized work and its **Steps**.
 A unit of work within a **Project**.
 
 **Timer**:
-A record of time spent on a **Step**. At most one Timer may be running across the application.
+A record of time spent on a **Step**. Any number of Timers may run concurrently. Each Timer accumulates time independently, and starting, pausing, resuming, resetting, or deleting one Timer does not implicitly change another.
 
 **Check-in**:
 A prompt to confirm that a running **Timer** still reflects active work. If unanswered after the grace period, the Timer pauses; the person can resume it or leave it paused, and may choose whether away time counts.

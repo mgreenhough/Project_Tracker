@@ -83,7 +83,7 @@ describe('Running timer summary', () => {
     const { rerender } = render(<RunningTimerSummary isAdmin />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Pause timer' }))
-    expect(stopTimerById).toHaveBeenCalledWith('timer-1', 'step-1')
+    expect(stopTimerById).toHaveBeenCalledWith({ id: 'timer-1', stepId: 'step-1' })
 
     useTimerStore.setState({
       timers: new Map([['step-1', [{ ...runningTimer, isRunning: false, startedAt: null }]]]),
@@ -92,7 +92,7 @@ describe('Running timer summary', () => {
     rerender(<RunningTimerSummary isAdmin />)
     expect(screen.getByRole('region', { name: 'Paused timer' }).getAttribute('data-running')).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: 'Continue timer' }))
-    expect(startTimerById).toHaveBeenCalledWith('timer-1', 'step-1')
+    expect(startTimerById).toHaveBeenCalledWith({ id: 'timer-1', stepId: 'step-1' })
   })
 
   it('keeps quick controls behind the existing admin permission', () => {
@@ -114,6 +114,18 @@ describe('Running timer summary', () => {
     useTimerStore.setState({ timers: new Map(), runningTimerId: null })
     render(<RunningTimerSummary isAdmin />)
 
+    expect(screen.queryByRole('region', { name: 'Running timer' })).toBeNull()
+  })
+
+  it('shows lifecycle errors even when no Timer summary can be rendered', () => {
+    useTimerStore.setState({
+      timers: new Map(),
+      runningTimerId: null,
+      error: 'Network unavailable',
+    })
+    render(<RunningTimerSummary isAdmin />)
+
+    expect(screen.getByRole('alert').textContent).toBe('Network unavailable')
     expect(screen.queryByRole('region', { name: 'Running timer' })).toBeNull()
   })
 })
