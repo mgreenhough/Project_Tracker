@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useTabStore } from '../store/useTabStore'
 import { TabBar } from './TabBar'
 
@@ -26,12 +26,65 @@ describe('TabBar', () => {
     })
   })
 
-  it('visibly highlights the active Top Deck Tab', () => {
+  it('shows both selection and normalized Top Deck identity for an arbitrary ID', () => {
+    const arbitraryId = '9b7e2605-70f2-4cd3-976f-c759b7f29433'
+    useTabStore.setState({
+      tabs: [
+        { id: 'general', name: 'General', visibility: 'public', sortOrder: 0, createdAt: '2025-01-01' },
+        { id: arbitraryId, name: '  tOp DeCk  ', visibility: 'public', sortOrder: 1, createdAt: '2025-01-02' },
+      ],
+      activeTabId: arbitraryId,
+    })
     render(<TabBar isAdmin={false} />)
 
-    const activeTab = screen.getByRole('tab', { name: /Top Deck/ })
+    const activeTab = screen.getByRole('tab', { name: /tOp DeCk/ })
     expect(activeTab.getAttribute('aria-selected')).toBe('true')
     expect(activeTab.classList.contains('border-neon-blue')).toBe(true)
+    expect(activeTab.classList.contains('text-neon-pink')).toBe(true)
+    expect(activeTab.classList.contains('after:bg-neon-pink')).toBe(true)
+  })
+
+  it('keeps inactive Top Deck identity independent of selection and renames', () => {
+    useTabStore.setState({
+      tabs: [
+        { id: 'general', name: 'General', visibility: 'public', sortOrder: 0, createdAt: '2025-01-01' },
+        { id: 'any-id', name: 'Top Deck', visibility: 'public', sortOrder: 1, createdAt: '2025-01-02' },
+        { id: 'work', name: 'Work', visibility: 'private', sortOrder: 2, createdAt: '2025-01-03' },
+      ],
+      activeTabId: 'general',
+    })
+    render(<TabBar isAdmin={false} />)
+
+    const topDeck = screen.getByRole('tab', { name: /Top Deck/ })
+    const ordinaryActive = screen.getByRole('tab', { name: /General/ })
+    const ordinaryInactive = screen.getByRole('tab', { name: /Work/ })
+    expect(topDeck.getAttribute('aria-selected')).toBe('false')
+    expect(topDeck.classList.contains('border-neon-pink')).toBe(true)
+    expect(topDeck.classList.contains('text-neon-pink')).toBe(true)
+    expect(topDeck.classList.contains('border-neon-blue')).toBe(false)
+    expect(ordinaryActive.classList.contains('border-neon-blue')).toBe(true)
+    expect(ordinaryActive.classList.contains('text-white')).toBe(true)
+    expect(ordinaryActive.classList.contains('text-neon-pink')).toBe(false)
+    expect(ordinaryInactive.classList.contains('text-gray-400')).toBe(true)
+    expect(ordinaryInactive.classList.contains('text-neon-pink')).toBe(false)
+
+    act(() => {
+      useTabStore.setState((state) => ({
+        tabs: state.tabs.map((tab) => {
+          if (tab.id === 'any-id') return { ...tab, name: 'Renamed' }
+          if (tab.id === 'work') return { ...tab, name: '  TOP DECK  ' }
+          return tab
+        }),
+      }))
+    })
+
+    const renamed = screen.getByRole('tab', { name: /Renamed/ })
+    const renamedTopDeck = screen.getByRole('tab', { name: /TOP DECK/ })
+    expect(renamed.classList.contains('text-neon-pink')).toBe(false)
+    expect(renamed.classList.contains('after:bg-neon-pink')).toBe(false)
+    expect(renamedTopDeck.getAttribute('aria-selected')).toBe('false')
+    expect(renamedTopDeck.classList.contains('border-neon-pink')).toBe(true)
+    expect(renamedTopDeck.classList.contains('text-neon-pink')).toBe(true)
   })
 
   it('shows an error when the server rejects a reorder', () => {
@@ -95,10 +148,17 @@ describe('TabBar', () => {
     fireEvent(handle, pointerEvent('pointerdown', 10, 1))
     fireEvent(document, pointerEvent('pointermove', 130, 1))
     expect(topDeck.style.visibility).toBe('hidden')
+    const previewName = screen.getAllByText('Top Deck').find((element) => !topDeck.contains(element))
+    const dragPreview = previewName?.parentElement
+    expect(dragPreview?.classList.contains('border-neon-pink')).toBe(true)
+    expect(dragPreview?.classList.contains('text-neon-pink')).toBe(true)
+    expect(dragPreview?.classList.contains('after:bg-neon-pink')).toBe(true)
     fireEvent(document, pointerEvent('pointermove', 250, 1))
     fireEvent(document, pointerEvent('pointermove', 370, 1))
     fireEvent(document, pointerEvent('pointerup', 370, 0))
 
     expect(reorderTabs).toHaveBeenCalledWith(['general', 'work', 'personal', 'top-deck'])
+    expect(topDeck.classList.contains('text-neon-pink')).toBe(true)
+    expect(topDeck.classList.contains('after:bg-neon-pink')).toBe(true)
   })
 })
