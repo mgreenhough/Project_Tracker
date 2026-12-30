@@ -48,6 +48,7 @@ const statusConfig = {
 
 export const StepItem = memo(function StepItem({ step, isAdmin, isProjectFront = true, onBringToFront }: StepItemProps) {
   const cycleStepStatus = useProjectStore((s) => s.cycleStepStatus)
+  const resolveStepId = useProjectStore((s) => s.resolveStepId)
   const updateStep = useProjectStore((s) => s.updateStep)
   const deleteStep = useProjectStore((s) => s.deleteStep)
   const runningTimerId = useTimerStore((s) => s.runningTimerId)
@@ -205,15 +206,21 @@ export const StepItem = memo(function StepItem({ step, isAdmin, isProjectFront =
           notes: step.notes.map((note) => note.id === editingNoteId ? data.note : note),
         } as any)
       } else {
-        const data = await createStepNote(step.id, content)
-        updateStep(step.projectId, step.id, { notes: [...step.notes, data.note] } as any)
+        const resolvedStepId = await resolveStepId(step.id)
+        const data = await createStepNote(resolvedStepId, content)
+        const currentStep = useProjectStore.getState().projects
+          .find((project) => project.id === step.projectId)?.steps
+          .find((current) => current.id === resolvedStepId)
+        updateStep(step.projectId, resolvedStepId, {
+          notes: [...(currentStep?.notes ?? step.notes), data.note],
+        } as any)
       }
       setNoteDraft('')
       setEditingNoteId(null)
     } catch (err: any) {
       setAttachmentError(err.message || 'Unable to save Step note')
     }
-  }, [noteDraft, editingNoteId, step, updateStep])
+  }, [noteDraft, editingNoteId, step, resolveStepId, updateStep])
 
   const removeNote = useCallback(async (noteId: string) => {
     await deleteStepNote(step.id, noteId)
