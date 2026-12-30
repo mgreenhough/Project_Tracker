@@ -27,6 +27,7 @@ export interface Tab {
 
 export interface Step {
   id: string
+  clientId?: string
   projectId: string
   content: string
   status: StepStatus
