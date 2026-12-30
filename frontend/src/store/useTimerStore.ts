@@ -226,7 +226,11 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
         stepId,
         stepTimers.map((t) => (t.id === id ? { ...t, ...updates } : t))
       )
-      return { timers: newTimers }
+      const runningTimer = state.runningTimers.get(id)
+      if (!runningTimer) return { timers: newTimers }
+      const runningTimers = new Map(state.runningTimers)
+      runningTimers.set(id, { ...runningTimer, ...updates })
+      return { timers: newTimers, runningTimers }
     })
 
     try {
@@ -323,21 +327,21 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
       const timers = new Map(state.timers)
       const stepTimers = timers.get(stepId) || []
       const timer = stepTimers.find((candidate) => candidate.id === id)
+        ?? state.runningTimers.get(id)
 
       if (timer?.isRunning && timer.startedAt) {
         const additionalSeconds = Math.floor((Date.now() - new Date(timer.startedAt).getTime()) / 1000)
+        const stoppedTimer = {
+          ...timer,
+          isRunning: false,
+          startedAt: null,
+          elapsedSeconds: timer.elapsedSeconds + additionalSeconds,
+        }
         timers.set(
           stepId,
-          stepTimers.map((candidate) =>
-            candidate.id === id
-              ? {
-                  ...candidate,
-                  isRunning: false,
-                  startedAt: null,
-                  elapsedSeconds: candidate.elapsedSeconds + additionalSeconds,
-                }
-              : candidate
-          )
+          stepTimers.some((candidate) => candidate.id === id)
+            ? stepTimers.map((candidate) => candidate.id === id ? stoppedTimer : candidate)
+            : [...stepTimers, stoppedTimer]
         )
       }
 
@@ -365,7 +369,9 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
         )
         timers.set(
           stepId,
-          stepTimers.map((timer) => (timer.id === id ? timerWithContext : timer))
+          stepTimers.some((timer) => timer.id === id)
+            ? stepTimers.map((timer) => (timer.id === id ? timerWithContext : timer))
+            : [...stepTimers, timerWithContext]
         )
         const runningTimers = new Map(state.runningTimers)
         if (timerWithContext.isRunning) runningTimers.set(id, timerWithContext)

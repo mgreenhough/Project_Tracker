@@ -1,6 +1,9 @@
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { createElement } from 'react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Timer } from '../types'
+import { CheckInModal } from '../components/CheckInModal'
+import { RunningTimerSummary } from '../components/RunningTimerSummary'
 
 const api = vi.hoisted(() => ({
   fetchTimers: vi.fn(),
@@ -17,6 +20,17 @@ vi.mock('../api', () => api)
 
 import { useCheckIn } from './useCheckIn'
 import { useTimerStore } from '../store/useTimerStore'
+
+function CheckInModalHarness() {
+  const checkIn = useCheckIn()
+  return createElement(CheckInModal, {
+    isOpen: checkIn.isCheckInPending,
+    timer: checkIn.pendingCheckIn?.timer ?? null,
+    formattedAwayTime: checkIn.formattedAwayTime,
+    onResume: checkIn.resumeTimer,
+    onSkip: checkIn.skipCheckIn,
+  })
+}
 
 const timer: Timer = {
   id: 'timer-a',
@@ -527,6 +541,382 @@ describe('Check-in behavior', () => {
     expect(focus).not.toHaveBeenCalled()
     expect(open).not.toHaveBeenCalled()
     expect(window.location.href).toBe(initialHref)
+  })
+
+  it('keeps independent intervals and grace periods when another Timer starts later', async () => {
+    const timerA = { ...timer, checkInDisabled: false, description: 'Timer Alpha' }
+    const timerB = {
+      ...timer,
+      id: 'timer-b',
+      description: 'Timer Beta',
+      stepId: 'step-b',
+      projectId: 'project-b',
+      checkInDisabled: false,
+    }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [timerA]]]),
+      runningTimers: new Map([[timerA.id, timerA]]),
+      runningTimerId: timerA.id,
+      loadRunningTimers: vi.fn(),
+    })
+    api.stopTimer.mockImplementation(async (id: string) => ({
+      timer: {
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: 1830,
+      },
+    }))
+    renderHook(() => useCheckIn())
+    render(createElement(RunningTimerSummary, { isAdmin: true }))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+    })
+    act(() => {
+      useTimerStore.setState({
+        timers: new Map([
+          ['step-a', [timerA]],
+          ['step-b', [timerB]],
+        ]),
+        runningTimers: new Map([
+          [timerA.id, timerA],
+          [timerB.id, timerB],
+        ]),
+        runningTimerId: timerB.id,
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(1)
+    expect(notifications[0].options?.data).toEqual({ timerId: timerA.id })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
+    })
+
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.stopTimer).toHaveBeenCalledWith(timerA.id)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(false)
+    expect(useTimerStore.getState().timers.get('step-b')?.[0]?.isRunning).toBe(true)
+    expect(screen.queryByRole('region', { name: 'Running timer: Timer Alpha' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Running timer: Timer Beta' })).toBeTruthy()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8 * 60 * 1000)
+    })
+    expect(notifications).toHaveLength(2)
+    expect(notifications[1].options?.data).toEqual({ timerId: timerB.id })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
+    })
+    expect(api.stopTimer).toHaveBeenCalledTimes(2)
+    expect(api.stopTimer).toHaveBeenCalledWith(timerB.id)
+    expect(screen.getByRole('region', { name: 'Paused timer: Timer Beta' })).toBeTruthy()
+  })
+
+  it('disables and re-enables one canonical Timer without restarting another Timer\'s interval', async () => {
+    const timerA = { ...timer, checkInDisabled: false }
+    const timerB = {
+      ...timer,
+      id: 'timer-b',
+      stepId: 'step-b',
+      projectId: 'project-b',
+      checkInDisabled: false,
+    }
+    useTimerStore.setState({
+      timers: new Map([
+        ['step-a', [timerA]],
+        ['step-b', [timerB]],
+      ]),
+      runningTimers: new Map([
+        [timerA.id, timerA],
+        [timerB.id, timerB],
+      ]),
+      runningTimerId: timerA.id,
+    })
+    api.stopTimer.mockImplementation(async (id: string) => ({
+      timer: {
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: 1830,
+      },
+    }))
+    renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+      await useTimerStore.getState().updateTimerById(timerA.id, timerA.stepId, { checkInDisabled: true })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(1)
+    expect(notifications[0].options?.data).toEqual({ timerId: timerB.id })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
+    })
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.stopTimer).toHaveBeenCalledWith(timerB.id)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(true)
+
+    await act(async () => {
+      await useTimerStore.getState().updateTimerById(timerA.id, timerA.stepId, { checkInDisabled: false })
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 - 1)
+    })
+    expect(notifications).toHaveLength(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(notifications).toHaveLength(2)
+    expect(notifications[1].options?.data).toEqual({ timerId: timerA.id })
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+  })
+
+  it('tracks away time independently and resumes a targeted non-active pending Timer', async () => {
+    const timerA = { ...timer, checkInDisabled: false }
+    const timerB = {
+      ...timer,
+      id: 'timer-b',
+      stepId: 'step-b',
+      projectId: 'project-b',
+      checkInDisabled: false,
+    }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [timerA]]]),
+      runningTimers: new Map([[timerA.id, timerA]]),
+      runningTimerId: timerA.id,
+    })
+    const settings = renderHook(() => useCheckIn({ manageTimers: false }))
+    act(() => settings.result.current.savePreferences({ includeAwayTime: true }))
+    settings.unmount()
+    api.stopTimer.mockImplementation(async (id: string) => ({
+      timer: {
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: id === timerA.id ? 1830 : 1950,
+      },
+    }))
+    api.startTimer.mockImplementation(async (id: string) => ({
+      timers: [{
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: true,
+        elapsedSeconds: id === timerA.id ? 1842 : 1952,
+        startedAt: new Date().toISOString(),
+      }],
+    }))
+    const { result } = renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 1000)
+    })
+    const startedTimerB = { ...timerB, startedAt: new Date().toISOString() }
+    act(() => {
+      useTimerStore.setState({
+        timers: new Map([
+          ['step-a', [timerA]],
+          ['step-b', [startedTimerB]],
+        ]),
+        runningTimers: new Map([
+          [timerA.id, timerA],
+          [startedTimerB.id, startedTimerB],
+        ]),
+        runningTimerId: startedTimerB.id,
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32 * 60 * 1000 + 2000)
+    })
+
+    expect(result.current.pendingCheckIns).toHaveLength(2)
+    expect(result.current.pendingCheckIns.map((pending) => [pending.timer.id, pending.awaySeconds])).toEqual([
+      [timerA.id, 12],
+      [timerB.id, 2],
+    ])
+
+    await act(async () => {
+      await result.current.resumeTimer(timerB.id)
+    })
+
+    expect(api.updateTimer).toHaveBeenCalledTimes(1)
+    expect(api.updateTimer).toHaveBeenCalledWith(timerB.id, { elapsedSeconds: 1952 })
+    expect(api.startTimer).toHaveBeenCalledWith(timerB.id)
+    expect(result.current.pendingCheckIns).toHaveLength(1)
+    expect(result.current.pendingCheckIn?.timer.id).toBe(timerA.id)
+    expect(result.current.awaySeconds).toBe(12)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+      isRunning: false,
+      elapsedSeconds: 1830,
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(result.current.awaySeconds).toBe(15)
+
+    act(() => result.current.skipCheckIn(timerA.id))
+    expect(result.current.pendingCheckIns).toHaveLength(0)
+    expect(api.startTimer).not.toHaveBeenCalledWith(timerA.id)
+  })
+
+  it('queues coincident in-app Check-ins one identified modal at a time when notifications are denied', async () => {
+    const timerA = {
+      ...timer,
+      checkInDisabled: false,
+      description: 'Timer Alpha',
+      projectTitle: 'Project Alpha',
+      stepContent: 'Step Alpha',
+    }
+    const timerB = {
+      ...timer,
+      id: 'timer-b',
+      stepId: 'step-b',
+      projectId: 'project-b',
+      checkInDisabled: false,
+      description: 'Timer Beta',
+      projectTitle: 'Project Beta',
+      stepContent: 'Step Beta',
+    }
+    useTimerStore.setState({
+      timers: new Map([
+        ['step-a', [timerA]],
+        ['step-b', [timerB]],
+      ]),
+      runningTimers: new Map([
+        [timerA.id, timerA],
+        [timerB.id, timerB],
+      ]),
+      runningTimerId: timerA.id,
+    })
+    api.stopTimer.mockImplementation(async (id: string) => ({
+      timer: {
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: 1830,
+      },
+    }))
+    api.startTimer.mockImplementation(async (id: string) => ({
+      timers: [{
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: true,
+        elapsedSeconds: 1830,
+        startedAt: new Date().toISOString(),
+      }],
+    }))
+    FakeNotification.permission = 'denied'
+    render(createElement(CheckInModalHarness))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000 + 3000)
+    })
+
+    expect(notifications).toHaveLength(0)
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByRole('dialog', {
+      name: 'Check-in for Project Alpha · Step Alpha · Timer timer-a',
+    })).toBeTruthy()
+    expect(screen.getByText('3s')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByRole('dialog', {
+      name: 'Check-in for Project Beta · Step Beta · Timer timer-b',
+    })).toBeTruthy()
+    expect(screen.getByText('3s')).toBeTruthy()
+    expect(api.startTimer).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume Timer' }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(api.startTimer).toHaveBeenCalledTimes(1)
+    expect(api.startTimer).toHaveBeenCalledWith(timerB.id)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(false)
+    expect(useTimerStore.getState().timers.get('step-b')?.[0]?.isRunning).toBe(true)
+  })
+
+  it('retains and resumes a discovered pending Timer without a loaded Step row', async () => {
+    const discoveredTimer = {
+      ...timer,
+      checkInDisabled: false,
+      projectTitle: 'Discovered Project',
+      stepContent: 'Unloaded Step',
+    }
+    useTimerStore.setState({
+      timers: new Map(),
+      runningTimers: new Map([[discoveredTimer.id, discoveredTimer]]),
+      runningTimerId: discoveredTimer.id,
+    })
+    api.stopTimer.mockResolvedValue({
+      timer: {
+        ...discoveredTimer,
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: 1830,
+      },
+    })
+    api.startTimer.mockResolvedValue({
+      timers: [{
+        ...discoveredTimer,
+        elapsedSeconds: 1830,
+        isRunning: true,
+        startedAt: new Date().toISOString(),
+      }],
+    })
+    const { result } = renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000 + 5000)
+    })
+
+    expect(result.current.isCheckInPending).toBe(true)
+    expect(result.current.pendingCheckIn?.timer).toMatchObject({
+      id: discoveredTimer.id,
+      projectTitle: 'Discovered Project',
+      stepContent: 'Unloaded Step',
+    })
+
+    await act(async () => {
+      await result.current.resumeTimer()
+    })
+
+    expect(api.startTimer).toHaveBeenCalledWith(discoveredTimer.id)
+    expect(result.current.isCheckInPending).toBe(false)
+    expect(useTimerStore.getState().runningTimers.get(discoveredTimer.id)).toMatchObject({
+      isRunning: true,
+      projectTitle: 'Discovered Project',
+      stepContent: 'Unloaded Step',
+    })
+  })
+
+  it('cancels Check-in effects when the canonical running collection is cleared', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimers: new Map([[enabledTimer.id, enabledTimer]]),
+      runningTimerId: enabledTimer.id,
+    })
+    renderHook(() => useCheckIn())
+
+    act(() => useTimerStore.getState().clearRunningTimers())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(0)
+    expect(api.stopTimer).not.toHaveBeenCalled()
   })
 
   it('pauses the running Timer with a keepalive request when the browser page closes', async () => {
