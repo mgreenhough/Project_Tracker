@@ -18,3 +18,6 @@ A prompt to confirm that a running **Timer** still reflects active work. Every r
 
 **Check-in disabled**:
 A Timer setting that skips check-in prompts and their automatic pause, allowing the Timer to run continuously.
+
+**Page-hide pause**:
+A best-effort authenticated keepalive pause sent for every running **Timer** when the browser page hides or closes. This is separate from the **Check-in** grace-period pause and includes Timers with **Check-in disabled**; delivery is not guaranteed.

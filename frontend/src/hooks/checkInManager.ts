@@ -201,27 +201,22 @@ class CheckInManager {
   }
 
   pauseOnPageHide = () => {
-    const store = useTimerStore.getState()
-    const runningTimerId = store.runningTimerId
-    const timer = runningTimerId
-      ? store.runningTimers.get(runningTimerId)
-        ?? store.timers.get(store.runningTimers.get(runningTimerId)?.stepId ?? '')
-          ?.find((candidate) => candidate.id === runningTimerId)
-        ?? Array.from(store.timers.values()).flat().find((candidate) => candidate.id === runningTimerId)
-      : null
-    if (!timer?.isRunning) return
+    const runningTimers = Array.from(useTimerStore.getState().runningTimers.values())
+      .filter((timer) => timer.isRunning)
 
-    const state = this.timerStates.get(timer.id)
-    if (state && !state.pending) {
-      this.clearCheckInTimeouts(state)
-      this.clearAwayInterval(state)
-      this.dismissNotification(timer.id)
-      state.timer = { ...timer, isRunning: false }
+    for (const timer of runningTimers) {
+      const state = this.timerStates.get(timer.id)
+      if (state && !state.pending) {
+        this.clearCheckInTimeouts(state)
+        this.clearAwayInterval(state)
+        this.dismissNotification(timer.id)
+        state.timer = { ...timer, isRunning: false }
+      }
+      void useTimerStore.getState().stopTimerById(
+        { id: timer.id, stepId: timer.stepId },
+        { keepalive: true }
+      )
     }
-    void useTimerStore.getState().stopTimerById(
-      { id: timer.id, stepId: timer.stepId },
-      { keepalive: true }
-    )
   }
 
   cleanup = () => {

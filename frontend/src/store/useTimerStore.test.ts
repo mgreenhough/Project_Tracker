@@ -71,7 +71,7 @@ describe('Timer lifecycle store', () => {
     vi.useRealTimers()
   })
 
-  it('replaces canonical running membership from one application-wide snapshot and merges Step records', async () => {
+  it('replaces stale and duplicate running membership from one application-wide snapshot and merges Step records', async () => {
     const loadedTimer = makeTimer({
       id: 'timer-a',
       stepId: 'step-a',
@@ -112,7 +112,7 @@ describe('Timer lifecycle store', () => {
       runningTimers: new Map([[staleTimer.id, staleTimer]]),
       runningTimerId: staleTimer.id,
     })
-    api.fetchRunningTimers.mockResolvedValue({ timers: [discoveredB, discoveredA] })
+    api.fetchRunningTimers.mockResolvedValue({ timers: [discoveredB, discoveredA, discoveredB] })
 
     await useTimerStore.getState().loadRunningTimers()
 
@@ -157,6 +157,42 @@ describe('Timer lifecycle store', () => {
       projectTitle: 'Private Project',
       stepContent: 'Unmounted Step',
     })
+  })
+
+  it('keeps unrelated discovered running Timers when one Step reloads', async () => {
+    const loadedTimer = makeTimer({
+      id: 'timer-a',
+      stepId: 'step-a',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:00.000Z',
+      elapsedSeconds: 30,
+    })
+    const discoveredTimer = makeTimer({
+      id: 'timer-b',
+      stepId: 'step-unloaded',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:05.000Z',
+      projectTitle: 'Private Project',
+      stepContent: 'Unloaded Step',
+    })
+    useTimerStore.setState({
+      timers: new Map([['step-a', [loadedTimer]]]),
+      runningTimers: new Map([
+        [loadedTimer.id, loadedTimer],
+        [discoveredTimer.id, discoveredTimer],
+      ]),
+      runningTimerId: discoveredTimer.id,
+    })
+    api.fetchTimers.mockResolvedValue({
+      timers: [{ ...loadedTimer, elapsedSeconds: 35 }],
+    })
+
+    await useTimerStore.getState().loadTimers('step-a')
+
+    const state = useTimerStore.getState()
+    expect(state.runningTimers.get('timer-a')?.elapsedSeconds).toBe(35)
+    expect(state.runningTimers.get('timer-b')).toEqual(discoveredTimer)
+    expect(state.runningTimerId).toBe('timer-b')
   })
 
   it('preserves discovered work context across pause and continue responses', async () => {
@@ -250,7 +286,26 @@ describe('Timer lifecycle store', () => {
     expect(useTimerStore.getState().timers.get('step-a')?.[0]).toBe(original)
   })
 
-  it('refreshes known Step timers and reports the error when starting fails', async () => {
+  it('refreshes the complete running snapshot when updating a running Timer fails', async () => {
+    const authoritativeTimer = makeTimer({
+      id: 'timer-a',
+      stepId: 'step-a',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:00.000Z',
+      elapsedSeconds: 30,
+    })
+    api.updateTimer.mockRejectedValue(new Error('Update unavailable'))
+    api.fetchRunningTimers.mockResolvedValue({ timers: [authoritativeTimer] })
+
+    const updated = await useTimerStore.getState().updateTimerById('timer-a', 'step-a', { elapsedSeconds: 99 })
+
+    expect(updated).toBe(false)
+    expect(api.fetchRunningTimers).toHaveBeenCalledTimes(1)
+    expect(useTimerStore.getState().runningTimers.get('timer-a')?.elapsedSeconds).toBe(30)
+    expect(useTimerStore.getState().error).toBe('Update unavailable')
+  })
+
+  it('refreshes the complete running snapshot and reports the error when starting fails', async () => {
     const canonicalTimer = makeTimer({
       id: 'timer-a',
       stepId: 'step-a',
@@ -258,18 +313,25 @@ describe('Timer lifecycle store', () => {
       startedAt: '2025-01-01T00:00:00.000Z',
       elapsedSeconds: 30,
     })
+    const unrelatedRunningTimer = makeTimer({
+      id: 'timer-c',
+      stepId: 'step-c',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:05.000Z',
+      projectTitle: 'Unloaded Project',
+      stepContent: 'Unloaded Step',
+    })
     api.startTimer.mockRejectedValue(new Error('Network unavailable'))
-    api.fetchTimers.mockImplementation(async (stepId: string) => ({
-      timers: stepId === 'step-a' ? [canonicalTimer] : [makeTimer({ id: 'timer-b', stepId: 'step-b' })],
-    }))
+    api.fetchRunningTimers.mockResolvedValue({ timers: [canonicalTimer, unrelatedRunningTimer] })
 
     await useTimerStore.getState().startTimerById({ id: 'timer-b', stepId: 'step-b' })
-    await vi.waitFor(() => {
-      expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(true)
-    })
 
     const state = useTimerStore.getState()
-    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-a'])
+    expect(api.fetchRunningTimers).toHaveBeenCalledTimes(1)
+    expect(api.fetchTimers).not.toHaveBeenCalled()
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-a', 'timer-c'])
+    expect(state.runningTimers.get('timer-c')).toEqual(unrelatedRunningTimer)
+    expect(state.timers.get('step-c')).toEqual([unrelatedRunningTimer])
     expect(state.runningTimerId).toBe('timer-a')
     expect(state.error).toBe('Network unavailable')
   })
@@ -414,13 +476,13 @@ describe('Timer lifecycle store', () => {
       runningTimerId: timerB.id,
     })
     api.deleteTimer.mockRejectedValue(new Error('Delete unavailable'))
-    api.fetchTimers.mockImplementation(async (stepId: string) => ({
-      timers: stepId === 'step-a' ? [timerA] : [timerB],
-    }))
+    api.fetchRunningTimers.mockResolvedValue({ timers: [timerA, timerB] })
 
     await useTimerStore.getState().removeTimer({ id: timerB.id, stepId: timerB.stepId })
 
     const state = useTimerStore.getState()
+    expect(api.fetchRunningTimers).toHaveBeenCalledTimes(1)
+    expect(api.fetchTimers).not.toHaveBeenCalled()
     expect(state.timers.get('step-a')?.[0]).toEqual(timerA)
     expect(state.timers.get('step-b')?.[0]).toEqual(timerB)
     expect(Array.from(state.runningTimers.keys())).toEqual(['timer-a', 'timer-b'])

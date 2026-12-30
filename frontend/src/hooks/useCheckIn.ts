@@ -7,8 +7,10 @@ export function useCheckIn(options: { manageTimers?: boolean } = {}) {
   const { manageTimers = true } = options
   const timers = useTimerStore((state) => state.timers)
   const runningTimers = useTimerStore((state) => state.runningTimers)
+  const runningTimerId = useTimerStore((state) => state.runningTimerId)
   const managedRunningTimers = useMemo(() => {
     if (runningTimers.size > 0) return Array.from(runningTimers.values())
+    if (!runningTimerId) return []
     const loadedRunningTimers: Timer[] = []
     for (const stepTimers of timers.values()) {
       for (const timer of stepTimers) {
@@ -16,7 +18,7 @@ export function useCheckIn(options: { manageTimers?: boolean } = {}) {
       }
     }
     return loadedRunningTimers
-  }, [runningTimers, timers])
+  }, [runningTimers, runningTimerId, timers])
 
   const checkInState = useSyncExternalStore(
     checkInManager.subscribe,

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useProjectStore } from '../store/useProjectStore'
+import { useTimerStore } from '../store/useTimerStore'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.khortech.com.au/api'
 
@@ -88,6 +89,12 @@ export function useAuth() {
   const [isLoading, setIsLoading] = useState(true)
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  const updateAdminState = useCallback((admin: boolean) => {
+    setIsAdmin(admin)
+    useProjectStore.getState().setIsAdmin(admin)
+    if (!admin) useTimerStore.getState().clearRunningTimers()
+  }, [])
+
   const scheduleRefresh = useCallback((token: string) => {
     const payload = parseJwt(token)
     if (!payload) return
@@ -102,21 +109,18 @@ export function useAuth() {
       if (newToken) {
         const newPayload = parseJwt(newToken)
         const admin = newPayload?.role === 'admin'
-        setIsAdmin(admin)
-        useProjectStore.getState().setIsAdmin(admin)
+        updateAdminState(admin)
         scheduleRefresh(newToken)
       } else {
-        setIsAdmin(false)
-        useProjectStore.getState().setIsAdmin(false)
+        updateAdminState(false)
       }
     }, refreshIn)
-  }, [])
+  }, [updateAdminState])
 
   const checkAuth = useCallback(async () => {
     const token = getAccessToken()
     if (!token) {
-      setIsAdmin(false)
-      useProjectStore.getState().setIsAdmin(false)
+      updateAdminState(false)
       setIsLoading(false)
       return
     }
@@ -126,23 +130,20 @@ export function useAuth() {
       if (newToken) {
         const payload = parseJwt(newToken)
         const admin = payload?.role === 'admin'
-        setIsAdmin(admin)
-        useProjectStore.getState().setIsAdmin(admin)
+        updateAdminState(admin)
         scheduleRefresh(newToken)
       } else {
-        setIsAdmin(false)
-        useProjectStore.getState().setIsAdmin(false)
+        updateAdminState(false)
       }
     } else {
       const payload = parseJwt(token)
       const admin = payload?.role === 'admin'
-      setIsAdmin(admin)
-      useProjectStore.getState().setIsAdmin(admin)
+      updateAdminState(admin)
       scheduleRefresh(token)
     }
 
     setIsLoading(false)
-  }, [scheduleRefresh])
+  }, [scheduleRefresh, updateAdminState])
 
   useEffect(() => {
     checkAuth()
@@ -163,10 +164,9 @@ export function useAuth() {
 
   const logout = useCallback(() => {
     clearTokens()
-    setIsAdmin(false)
+    updateAdminState(false)
     if (refreshTimer.current) clearTimeout(refreshTimer.current)
-    useProjectStore.getState().setIsAdmin(false)
-  }, [])
+  }, [updateAdminState])
 
   const getValidToken = useCallback(async (): Promise<string | null> => {
     const token = getAccessToken()

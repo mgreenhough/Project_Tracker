@@ -557,6 +557,7 @@ describe('Check-in behavior', () => {
       timers: new Map([['step-a', [timerA]]]),
       runningTimers: new Map([[timerA.id, timerA]]),
       runningTimerId: timerA.id,
+      loadRunningTimers: vi.fn(),
     })
     api.stopTimer.mockImplementation(async (id: string) => ({
       timer: {
@@ -567,7 +568,7 @@ describe('Check-in behavior', () => {
       },
     }))
     renderHook(() => useCheckIn())
-    render(createElement(RunningTimerSummary, { isAdmin: false }))
+    render(createElement(RunningTimerSummary, { isAdmin: true }))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
@@ -900,10 +901,29 @@ describe('Check-in behavior', () => {
     })
   })
 
+  it('cancels Check-in effects when the canonical running collection is cleared', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimers: new Map([[enabledTimer.id, enabledTimer]]),
+      runningTimerId: enabledTimer.id,
+    })
+    renderHook(() => useCheckIn())
+
+    act(() => useTimerStore.getState().clearRunningTimers())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(0)
+    expect(api.stopTimer).not.toHaveBeenCalled()
+  })
+
   it('pauses the running Timer with a keepalive request when the browser page closes', async () => {
     const enabledTimer = { ...timer, checkInDisabled: false }
     useTimerStore.setState({
       timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimers: new Map([[enabledTimer.id, enabledTimer]]),
       runningTimerId: enabledTimer.id,
     })
     renderHook(() => useCheckIn())
@@ -917,5 +937,73 @@ describe('Check-in behavior', () => {
       isRunning: false,
       startedAt: null,
     })
+  })
+
+  it('pauses every canonical running Timer on page hide and preserves a paused Timer\'s pending Check-in', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimers: new Map([[enabledTimer.id, enabledTimer]]),
+      runningTimerId: enabledTimer.id,
+    })
+    const { result } = renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000 + 5000)
+    })
+    expect(result.current.isCheckInPending).toBe(true)
+    expect(result.current.awaySeconds).toBe(5)
+
+    const checkInPausedTimer = useTimerStore.getState().timers.get('step-a')![0]
+    const checkInDisabledTimer = {
+      ...timer,
+      id: 'timer-b',
+      stepId: 'step-b',
+      projectId: 'project-b',
+      checkInDisabled: true,
+    }
+    const discoveredTimer = {
+      ...timer,
+      id: 'timer-c',
+      stepId: 'step-c',
+      projectId: 'project-c',
+      checkInDisabled: false,
+    }
+    act(() => {
+      useTimerStore.setState({
+        timers: new Map([
+          ['step-a', [checkInPausedTimer]],
+          ['step-b', [checkInDisabledTimer]],
+        ]),
+        runningTimers: new Map([
+          [checkInDisabledTimer.id, checkInDisabledTimer],
+          [discoveredTimer.id, discoveredTimer],
+        ]),
+        runningTimerId: null,
+      })
+    })
+    api.stopTimer.mockClear()
+    api.stopTimer.mockImplementation(async (id: string) => ({
+      timer: {
+        ...(id === checkInDisabledTimer.id ? checkInDisabledTimer : discoveredTimer),
+        isRunning: false,
+        startedAt: null,
+      },
+    }))
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+
+    expect(api.stopTimer).toHaveBeenCalledTimes(2)
+    expect(api.stopTimer).toHaveBeenCalledWith('timer-b', { keepalive: true })
+    expect(api.stopTimer).toHaveBeenCalledWith('timer-c', { keepalive: true })
+    expect(useTimerStore.getState().runningTimers.size).toBe(0)
+    expect(useTimerStore.getState().timers.get('step-b')?.[0]).toMatchObject({
+      isRunning: false,
+      startedAt: null,
+    })
+    expect(result.current.isCheckInPending).toBe(true)
+    expect(result.current.awaySeconds).toBe(5)
   })
 })
