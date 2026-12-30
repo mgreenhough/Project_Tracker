@@ -19,6 +19,11 @@ interface TimerOut {
   updatedAt: string;
 }
 
+interface RunningTimerOut extends TimerOut {
+  projectTitle: string;
+  stepContent: string;
+}
+
 function rowToTimer(row: any): TimerOut {
   return {
     id: row.id,
@@ -33,6 +38,28 @@ function rowToTimer(row: any): TimerOut {
     updatedAt: row.updated_at,
   };
 }
+
+function rowToRunningTimer(row: any): RunningTimerOut {
+  return {
+    ...rowToTimer(row),
+    projectTitle: row.project_title,
+    stepContent: row.step_content,
+  };
+}
+
+// GET /timers/running — returns every running Timer with its work context
+router.get('/running', requireAuth, (_req: AuthRequest, res) => {
+  const rows = db.prepare(`
+    SELECT t.*, p.title AS project_title, s.content AS step_content
+    FROM timers t
+    JOIN projects p ON p.id = t.project_id
+    JOIN steps s ON s.id = t.step_id
+    WHERE t.is_running = 1
+    ORDER BY t.started_at ASC, t.id ASC
+  `).all();
+
+  res.json({ timers: (rows as any[]).map(rowToRunningTimer) });
+});
 
 // GET /timers?stepId= — returns all timers for a step
 router.get('/', requireAuth, (req: AuthRequest, res) => {

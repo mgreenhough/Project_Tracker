@@ -3,6 +3,7 @@ import type { Timer } from '../types'
 
 const api = vi.hoisted(() => ({
   fetchTimers: vi.fn(),
+  fetchRunningTimers: vi.fn(),
   createTimer: vi.fn(),
   updateTimer: vi.fn(),
   deleteTimer: vi.fn(),
@@ -68,6 +69,151 @@ describe('Timer lifecycle store', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('replaces canonical running membership from one application-wide snapshot and merges Step records', async () => {
+    const loadedTimer = makeTimer({
+      id: 'timer-a',
+      stepId: 'step-a',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:00.000Z',
+      elapsedSeconds: 30,
+    })
+    const discoveredA: Timer = {
+      ...loadedTimer,
+      elapsedSeconds: 35,
+      projectTitle: 'Private Project',
+      stepContent: 'Loaded Step',
+    }
+    const discoveredB: Timer = {
+      ...makeTimer({
+        id: 'timer-b',
+        stepId: 'step-b',
+        projectId: 'project-deleted',
+        isRunning: true,
+        startedAt: '2025-01-01T00:00:05.000Z',
+        elapsedSeconds: 12,
+      }),
+      projectTitle: 'Deleted Project',
+      stepContent: 'Unmounted Step',
+    }
+    const pausedTimer = makeTimer({ id: 'timer-paused', stepId: 'step-paused' })
+    const staleTimer = makeTimer({
+      id: 'timer-stale',
+      stepId: 'step-stale',
+      isRunning: true,
+      startedAt: '2024-12-31T00:00:00.000Z',
+    })
+    useTimerStore.setState({
+      timers: new Map([
+        ['step-a', [loadedTimer]],
+        ['step-paused', [pausedTimer]],
+      ]),
+      runningTimers: new Map([[staleTimer.id, staleTimer]]),
+      runningTimerId: staleTimer.id,
+    })
+    api.fetchRunningTimers.mockResolvedValue({ timers: [discoveredB, discoveredA] })
+
+    await useTimerStore.getState().loadRunningTimers()
+
+    const state = useTimerStore.getState()
+    expect(api.fetchRunningTimers).toHaveBeenCalledTimes(1)
+    expect(api.fetchTimers).not.toHaveBeenCalled()
+    expect(Array.from(state.runningTimers.keys())).toEqual(['timer-b', 'timer-a'])
+    expect(state.runningTimers.get('timer-b')).toEqual(discoveredB)
+    expect(state.timers.get('step-a')).toEqual([discoveredA])
+    expect(state.timers.get('step-b')).toEqual([discoveredB])
+    expect(state.timers.get('step-paused')).toEqual([pausedTimer])
+    expect(state.runningTimerId).toBe('timer-b')
+    expect(state.isLoading).toBe(false)
+    expect(state.error).toBeNull()
+  })
+
+  it('retains discovery context when an existing per-Step load completes', async () => {
+    const discovered = makeTimer({
+      id: 'timer-a',
+      stepId: 'step-a',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:00.000Z',
+      projectTitle: 'Private Project',
+      stepContent: 'Unmounted Step',
+    })
+    useTimerStore.setState({
+      timers: new Map([['step-a', [discovered]]]),
+      runningTimers: new Map([[discovered.id, discovered]]),
+      runningTimerId: discovered.id,
+    })
+    api.fetchTimers.mockResolvedValue({
+      timers: [{ ...discovered, projectTitle: undefined, stepContent: undefined }],
+    })
+
+    await useTimerStore.getState().loadTimers('step-a')
+
+    expect(useTimerStore.getState().runningTimers.get(discovered.id)).toMatchObject({
+      projectTitle: 'Private Project',
+      stepContent: 'Unmounted Step',
+    })
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+      projectTitle: 'Private Project',
+      stepContent: 'Unmounted Step',
+    })
+  })
+
+  it('preserves discovered work context across pause and continue responses', async () => {
+    const discovered = makeTimer({
+      id: 'timer-a',
+      stepId: 'step-a',
+      isRunning: true,
+      startedAt: '2025-01-01T00:00:00.000Z',
+      elapsedSeconds: 30,
+      projectTitle: 'Deleted Project',
+      stepContent: 'Unmounted Step',
+    })
+    useTimerStore.setState({
+      timers: new Map([['step-a', [discovered]]]),
+      runningTimers: new Map([[discovered.id, discovered]]),
+      runningTimerId: discovered.id,
+    })
+    api.stopTimer.mockResolvedValue({
+      timer: {
+        ...discovered,
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: 40,
+        projectTitle: undefined,
+        stepContent: undefined,
+      },
+    })
+
+    await useTimerStore.getState().stopTimerById({ id: discovered.id, stepId: discovered.stepId })
+
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+      isRunning: false,
+      elapsedSeconds: 40,
+      projectTitle: 'Deleted Project',
+      stepContent: 'Unmounted Step',
+    })
+
+    api.startTimer.mockResolvedValue({
+      timers: [{
+        ...discovered,
+        elapsedSeconds: 40,
+        projectTitle: undefined,
+        stepContent: undefined,
+      }],
+    })
+    await useTimerStore.getState().startTimerById({ id: discovered.id, stepId: discovered.stepId })
+
+    expect(useTimerStore.getState().runningTimers.get(discovered.id)).toMatchObject({
+      isRunning: true,
+      elapsedSeconds: 40,
+      projectTitle: 'Deleted Project',
+      stepContent: 'Unmounted Step',
+    })
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
+      projectTitle: 'Deleted Project',
+      stepContent: 'Unmounted Step',
+    })
   })
 
   it('merges a one-record start response without stopping or dropping another running Timer', async () => {

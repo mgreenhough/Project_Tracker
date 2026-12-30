@@ -66,6 +66,8 @@ export interface Timer {
   checkInDisabled: boolean
   createdAt: string
   updatedAt: string
+  projectTitle?: string
+  stepContent?: string
 }
 
 export type TimerIdentity = Pick<Timer, 'id' | 'stepId'>

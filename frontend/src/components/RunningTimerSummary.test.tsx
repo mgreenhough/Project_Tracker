@@ -18,6 +18,27 @@ const runningTimer: Timer = {
   updatedAt: '2025-01-01T00:00:00.000Z',
 }
 
+const discoveredTimerA: Timer = {
+  ...runningTimer,
+  id: 'timer-a',
+  projectId: 'project-archived',
+  stepId: 'step-archived',
+  description: 'Archived work',
+  projectTitle: 'Archived Project',
+  stepContent: 'Archived Step',
+}
+
+const discoveredTimerB: Timer = {
+  ...runningTimer,
+  id: 'timer-b',
+  projectId: 'project-deleted',
+  stepId: 'step-deleted',
+  description: 'Deleted work',
+  elapsedSeconds: 100,
+  projectTitle: 'Deleted Project',
+  stepContent: 'Unmounted Step',
+}
+
 const project: Project = {
   id: 'project-1',
   title: 'Project Tracker',
@@ -52,7 +73,12 @@ describe('Running timer summary', () => {
     useProjectStore.setState({ projects: [project] })
     useTimerStore.setState({
       timers: new Map([['step-1', [runningTimer]]]),
+      runningTimers: new Map([[runningTimer.id, runningTimer]]),
       runningTimerId: runningTimer.id,
+      loadRunningTimers: vi.fn(),
+      startTimerById: vi.fn(),
+      stopTimerById: vi.fn(),
+      error: null,
     })
   })
 
@@ -64,7 +90,7 @@ describe('Running timer summary', () => {
   it('shows the running work context and updates elapsed time live', () => {
     render(<RunningTimerSummary isAdmin />)
 
-    expect(screen.getByRole('region', { name: 'Running timer' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Running timer: Project Tracker · Ship the upgrade' })).toBeTruthy()
     expect(screen.getByText('Project Tracker · Ship the upgrade')).toBeTruthy()
     expect(screen.getByText('Prepare release')).toBeTruthy()
     expect(screen.getByText('00:01:15')).toBeTruthy()
@@ -76,56 +102,148 @@ describe('Running timer summary', () => {
     expect(screen.getByText('00:01:16')).toBeTruthy()
   })
 
+  it('discovers every running Timer with query context, stable ordering, and independent ticking', () => {
+    useProjectStore.setState({ projects: [] })
+    useTimerStore.setState({
+      timers: new Map(),
+      runningTimers: new Map([
+        [discoveredTimerB.id, discoveredTimerB],
+        [discoveredTimerA.id, discoveredTimerA],
+      ]),
+      runningTimerId: discoveredTimerB.id,
+    })
+    render(<RunningTimerSummary isAdmin />)
+
+    const regions = screen.getAllByRole('region')
+    expect(regions.map((region) => region.getAttribute('aria-label'))).toEqual([
+      'Running timer: Archived Project · Archived Step',
+      'Running timer: Deleted Project · Unmounted Step',
+    ])
+    expect(screen.getByText('Archived Project · Archived Step')).toBeTruthy()
+    expect(screen.getByText('Deleted Project · Unmounted Step')).toBeTruthy()
+    expect(screen.getByText('00:01:15')).toBeTruthy()
+    expect(screen.getByText('00:02:45')).toBeTruthy()
+    expect(regions[0].parentElement?.className).toContain('flex-wrap')
+    for (const region of regions) {
+      expect(region.className).toContain('max-w-full')
+      expect(region.className).toContain('motion-safe:animate-pulse')
+      expect(region.className).toContain('motion-reduce:animate-none')
+    }
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+
+    expect(screen.getByText('00:01:16')).toBeTruthy()
+    expect(screen.getByText('00:02:46')).toBeTruthy()
+    expect(screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual([
+      'Running timer: Archived Project · Archived Step',
+      'Running timer: Deleted Project · Unmounted Step',
+    ])
+  })
+
+  it('targets only the selected discovered Timer with an accessible control', () => {
+    const stopTimerById = vi.fn()
+    useProjectStore.setState({ projects: [] })
+    useTimerStore.setState({
+      timers: new Map(),
+      runningTimers: new Map([
+        [discoveredTimerA.id, discoveredTimerA],
+        [discoveredTimerB.id, discoveredTimerB],
+      ]),
+      runningTimerId: discoveredTimerB.id,
+      stopTimerById,
+    })
+    render(<RunningTimerSummary isAdmin />)
+
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Pause timer: Deleted Project · Unmounted Step',
+    }))
+
+    expect(stopTimerById).toHaveBeenCalledTimes(1)
+    expect(stopTimerById).toHaveBeenCalledWith({ id: 'timer-b', stepId: 'step-deleted' })
+  })
+
+  it('does not mix paused cards into the running collection', () => {
+    const pausedTimer = { ...runningTimer, id: 'timer-paused', isRunning: false, startedAt: null }
+    useTimerStore.setState({
+      timers: new Map([['step-1', [runningTimer, pausedTimer]]]),
+      runningTimers: new Map([[runningTimer.id, runningTimer]]),
+    })
+    render(<RunningTimerSummary isAdmin />)
+
+    expect(screen.getAllByRole('region')).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: /^Paused timer:/ })).toBeNull()
+  })
+
+  it('discovers running Timers only after authenticated mount', () => {
+    const loadRunningTimers = vi.fn()
+    useTimerStore.setState({
+      timers: new Map(),
+      runningTimers: new Map(),
+      runningTimerId: null,
+      loadRunningTimers,
+    })
+    const { rerender } = render(<RunningTimerSummary isAdmin={false} />)
+    expect(loadRunningTimers).not.toHaveBeenCalled()
+
+    rerender(<RunningTimerSummary isAdmin />)
+
+    expect(loadRunningTimers).toHaveBeenCalledTimes(1)
+  })
+
   it('offers pause while running and continue when paused', () => {
     const stopTimerById = vi.fn()
     const startTimerById = vi.fn()
     useTimerStore.setState({ stopTimerById, startTimerById })
     const { rerender } = render(<RunningTimerSummary isAdmin />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pause timer' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pause timer: Project Tracker · Ship the upgrade' }))
     expect(stopTimerById).toHaveBeenCalledWith({ id: 'timer-1', stepId: 'step-1' })
 
     useTimerStore.setState({
       timers: new Map([['step-1', [{ ...runningTimer, isRunning: false, startedAt: null }]]]),
+      runningTimers: new Map(),
       runningTimerId: null,
     })
     rerender(<RunningTimerSummary isAdmin />)
-    expect(screen.getByRole('region', { name: 'Paused timer' }).getAttribute('data-running')).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'Continue timer' }))
+    expect(screen.getByRole('region', { name: 'Paused timer: Project Tracker · Ship the upgrade' }).getAttribute('data-running')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: 'Continue timer: Project Tracker · Ship the upgrade' }))
     expect(startTimerById).toHaveBeenCalledWith({ id: 'timer-1', stepId: 'step-1' })
   })
 
   it('keeps quick controls behind the existing admin permission', () => {
     render(<RunningTimerSummary isAdmin={false} />)
 
-    expect(screen.queryByRole('button', { name: 'Pause timer' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Pause timer: Project Tracker · Ship the upgrade' })).toBeNull()
   })
 
   it('stays visibly highlighted without requiring animation and fits narrow layouts', () => {
     render(<RunningTimerSummary isAdmin />)
 
-    const region = screen.getByRole('region', { name: 'Running timer' })
+    const region = screen.getByRole('region', { name: 'Running timer: Project Tracker · Ship the upgrade' })
     expect(region.className).toContain('max-w-full')
     expect(region.className).toContain('motion-safe:animate-pulse')
     expect(region.getAttribute('data-running')).toBe('true')
   })
 
   it('does not render a summary when there is no running timer', () => {
-    useTimerStore.setState({ timers: new Map(), runningTimerId: null })
+    useTimerStore.setState({ timers: new Map(), runningTimers: new Map(), runningTimerId: null })
     render(<RunningTimerSummary isAdmin />)
 
-    expect(screen.queryByRole('region', { name: 'Running timer' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Running timer: Project Tracker · Ship the upgrade' })).toBeNull()
   })
 
   it('shows lifecycle errors even when no Timer summary can be rendered', () => {
     useTimerStore.setState({
       timers: new Map(),
+      runningTimers: new Map(),
       runningTimerId: null,
       error: 'Network unavailable',
     })
     render(<RunningTimerSummary isAdmin />)
 
     expect(screen.getByRole('alert').textContent).toBe('Network unavailable')
-    expect(screen.queryByRole('region', { name: 'Running timer' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Running timer: Project Tracker · Ship the upgrade' })).toBeNull()
   })
 })
