@@ -1,4 +1,4 @@
-import { useTimerStore } from '../store/useTimerStore'
+import { stopActiveTimerSegment, useTimerStore } from '../store/useTimerStore'
 import type { Timer } from '../types'
 
 const CHECK_IN_KEY = 'timer-check-in-preferences'
@@ -254,15 +254,7 @@ class CheckInManager {
         if (this.timerStates.get(timerId) !== state) return
         if (!state.timer.isRunning || state.timer.checkInDisabled || !this.snapshot.preferences.enabled) return
 
-        const additionalSeconds = state.timer.startedAt
-          ? Math.max(0, Math.floor((Date.now() - new Date(state.timer.startedAt).getTime()) / 1000))
-          : 0
-        state.timer = {
-          ...state.timer,
-          elapsedSeconds: state.timer.elapsedSeconds + additionalSeconds,
-          isRunning: false,
-          startedAt: null,
-        }
+        state.timer = stopActiveTimerSegment(state.timer)
         state.pending = { awaySeconds: 0, lastCheckInAt: Date.now() }
         this.pendingOrder.push(timerId)
         this.publishPendingState()

@@ -18,7 +18,7 @@ import {
   useSortable,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useTabStore } from '../store/useTabStore'
+import { isTopDeckTab, useTabStore } from '../store/useTabStore'
 import type { Tab } from '../types'
 
 interface SortableTabItemProps {
@@ -31,7 +31,6 @@ interface SortableTabItemProps {
   onDelete: (id: string) => void
 }
 
-const isTopDeckTab = (tab: Tab) => tab.name.trim().toLowerCase() === 'top deck'
 const topDeckIdentityClasses = "text-neon-pink after:absolute after:bottom-0 after:left-3 after:right-3 after:h-0.5 after:bg-neon-pink after:shadow-[0_0_8px_rgba(255,0,255,0.65)] after:content-['']"
 
 const SortableTabItem = memo(function SortableTabItem({

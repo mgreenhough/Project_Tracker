@@ -45,6 +45,38 @@ const timer: Timer = {
   updatedAt: '2025-01-01T00:00:00.000Z',
 }
 
+function makeTimerPair(a: Partial<Timer> = {}, b: Partial<Timer> = {}) {
+  const timerA = { ...timer, checkInDisabled: false, ...a }
+  const timerB = {
+    ...timer,
+    id: 'timer-b',
+    stepId: 'step-b',
+    projectId: 'project-b',
+    checkInDisabled: false,
+    ...b,
+  }
+  return { timerA, timerB }
+}
+
+function mockStopTimerResponses(timers: Timer[], elapsedSeconds?: number | Record<string, number>) {
+  const timersById = new Map(timers.map((source) => [source.id, source]))
+  api.stopTimer.mockImplementation(async (id: string) => {
+    const source = timersById.get(id)
+    if (!source) throw new Error(`Unexpected Timer stop: ${id}`)
+    const elapsed = typeof elapsedSeconds === 'number'
+      ? elapsedSeconds
+      : elapsedSeconds?.[id]
+    return {
+      timer: {
+        ...source,
+        ...(elapsed === undefined ? {} : { elapsedSeconds: elapsed }),
+        isRunning: false,
+        startedAt: null,
+      },
+    }
+  })
+}
+
 const notifications: FakeNotification[] = []
 
 class FakeNotification {
@@ -218,21 +250,10 @@ describe('Check-in behavior', () => {
   })
 
   it('routes simultaneous fallback notifications to their exact Timers during grace', async () => {
-    const timerA = {
-      ...timer,
-      checkInDisabled: false,
-      projectTitle: 'Project Alpha',
-      stepContent: 'Step Alpha',
-    }
-    const timerB = {
-      ...timer,
-      id: 'timer-b',
-      stepId: 'step-b',
-      projectId: 'project-b',
-      checkInDisabled: false,
-      projectTitle: 'Project Beta',
-      stepContent: 'Step Beta',
-    }
+    const { timerA, timerB } = makeTimerPair(
+      { projectTitle: 'Project Alpha', stepContent: 'Step Alpha' },
+      { projectTitle: 'Project Beta', stepContent: 'Step Beta' }
+    )
     useTimerStore.setState({
       timers: new Map([
         ['step-a', [timerA]],
@@ -244,14 +265,7 @@ describe('Check-in behavior', () => {
       ]),
       runningTimerId: timerA.id,
     })
-    api.stopTimer.mockImplementation(async (id: string) => ({
-      timer: {
-        ...(id === timerA.id ? timerA : timerB),
-        isRunning: false,
-        startedAt: null,
-        elapsedSeconds: 1830,
-      },
-    }))
+    mockStopTimerResponses([timerA, timerB], 1830)
     const { result } = renderHook(() => useCheckIn())
 
     await act(async () => {
@@ -628,21 +642,10 @@ describe('Check-in behavior', () => {
   })
 
   it('resumes only the owned pending Timer from a service-worker action', async () => {
-    const timerA = {
-      ...timer,
-      checkInDisabled: false,
-      projectTitle: 'Project Alpha',
-      stepContent: 'Step Alpha',
-    }
-    const timerB = {
-      ...timer,
-      id: 'timer-b',
-      stepId: 'step-b',
-      projectId: 'project-b',
-      checkInDisabled: false,
-      projectTitle: 'Project Beta',
-      stepContent: 'Step Beta',
-    }
+    const { timerA, timerB } = makeTimerPair(
+      { projectTitle: 'Project Alpha', stepContent: 'Step Alpha' },
+      { projectTitle: 'Project Beta', stepContent: 'Step Beta' }
+    )
     useTimerStore.setState({
       timers: new Map([['step-a', [timerA]]]),
       runningTimers: new Map([[timerA.id, timerA]]),
@@ -651,14 +654,10 @@ describe('Check-in behavior', () => {
     const settings = renderHook(() => useCheckIn({ manageTimers: false }))
     act(() => settings.result.current.savePreferences({ includeAwayTime: true }))
     settings.unmount()
-    api.stopTimer.mockImplementation(async (id: string) => ({
-      timer: {
-        ...(id === timerA.id ? timerA : timerB),
-        isRunning: false,
-        startedAt: null,
-        elapsedSeconds: id === timerA.id ? 1830 : 1950,
-      },
-    }))
+    mockStopTimerResponses([timerA, timerB], {
+      [timerA.id]: 1830,
+      [timerB.id]: 1950,
+    })
     api.startTimer.mockImplementation(async (id: string) => ({
       timers: [{
         ...(id === timerA.id ? timerA : timerB),
@@ -781,29 +780,17 @@ describe('Check-in behavior', () => {
   })
 
   it('keeps independent intervals and grace periods when another Timer starts later', async () => {
-    const timerA = { ...timer, checkInDisabled: false, description: 'Timer Alpha' }
-    const timerB = {
-      ...timer,
-      id: 'timer-b',
-      description: 'Timer Beta',
-      stepId: 'step-b',
-      projectId: 'project-b',
-      checkInDisabled: false,
-    }
+    const { timerA, timerB } = makeTimerPair(
+      { description: 'Timer Alpha' },
+      { description: 'Timer Beta' }
+    )
     useTimerStore.setState({
       timers: new Map([['step-a', [timerA]]]),
       runningTimers: new Map([[timerA.id, timerA]]),
       runningTimerId: timerA.id,
       loadRunningTimers: vi.fn(),
     })
-    api.stopTimer.mockImplementation(async (id: string) => ({
-      timer: {
-        ...(id === timerA.id ? timerA : timerB),
-        isRunning: false,
-        startedAt: null,
-        elapsedSeconds: 1830,
-      },
-    }))
+    mockStopTimerResponses([timerA, timerB], 1830)
     renderHook(() => useCheckIn())
     render(createElement(RunningTimerSummary, { isAdmin: true }))
 
@@ -856,14 +843,7 @@ describe('Check-in behavior', () => {
   })
 
   it('disables and re-enables one canonical Timer without restarting another Timer\'s interval', async () => {
-    const timerA = { ...timer, checkInDisabled: false }
-    const timerB = {
-      ...timer,
-      id: 'timer-b',
-      stepId: 'step-b',
-      projectId: 'project-b',
-      checkInDisabled: false,
-    }
+    const { timerA, timerB } = makeTimerPair()
     useTimerStore.setState({
       timers: new Map([
         ['step-a', [timerA]],
@@ -875,14 +855,7 @@ describe('Check-in behavior', () => {
       ]),
       runningTimerId: timerA.id,
     })
-    api.stopTimer.mockImplementation(async (id: string) => ({
-      timer: {
-        ...(id === timerA.id ? timerA : timerB),
-        isRunning: false,
-        startedAt: null,
-        elapsedSeconds: 1830,
-      },
-    }))
+    mockStopTimerResponses([timerA, timerB], 1830)
     renderHook(() => useCheckIn())
 
     await act(async () => {
@@ -918,14 +891,7 @@ describe('Check-in behavior', () => {
   })
 
   it('tracks away time independently and resumes a targeted non-active pending Timer', async () => {
-    const timerA = { ...timer, checkInDisabled: false }
-    const timerB = {
-      ...timer,
-      id: 'timer-b',
-      stepId: 'step-b',
-      projectId: 'project-b',
-      checkInDisabled: false,
-    }
+    const { timerA, timerB } = makeTimerPair()
     useTimerStore.setState({
       timers: new Map([['step-a', [timerA]]]),
       runningTimers: new Map([[timerA.id, timerA]]),
@@ -934,14 +900,10 @@ describe('Check-in behavior', () => {
     const settings = renderHook(() => useCheckIn({ manageTimers: false }))
     act(() => settings.result.current.savePreferences({ includeAwayTime: true }))
     settings.unmount()
-    api.stopTimer.mockImplementation(async (id: string) => ({
-      timer: {
-        ...(id === timerA.id ? timerA : timerB),
-        isRunning: false,
-        startedAt: null,
-        elapsedSeconds: id === timerA.id ? 1830 : 1950,
-      },
-    }))
+    mockStopTimerResponses([timerA, timerB], {
+      [timerA.id]: 1830,
+      [timerB.id]: 1950,
+    })
     api.startTimer.mockImplementation(async (id: string) => ({
       timers: [{
         ...(id === timerA.id ? timerA : timerB),
@@ -1005,23 +967,18 @@ describe('Check-in behavior', () => {
   })
 
   it('queues coincident in-app Check-ins one identified modal at a time when notifications are denied', async () => {
-    const timerA = {
-      ...timer,
-      checkInDisabled: false,
-      description: 'Timer Alpha',
-      projectTitle: 'Project Alpha',
-      stepContent: 'Step Alpha',
-    }
-    const timerB = {
-      ...timer,
-      id: 'timer-b',
-      stepId: 'step-b',
-      projectId: 'project-b',
-      checkInDisabled: false,
-      description: 'Timer Beta',
-      projectTitle: 'Project Beta',
-      stepContent: 'Step Beta',
-    }
+    const { timerA, timerB } = makeTimerPair(
+      {
+        description: 'Timer Alpha',
+        projectTitle: 'Project Alpha',
+        stepContent: 'Step Alpha',
+      },
+      {
+        description: 'Timer Beta',
+        projectTitle: 'Project Beta',
+        stepContent: 'Step Beta',
+      }
+    )
     useTimerStore.setState({
       timers: new Map([
         ['step-a', [timerA]],
@@ -1033,14 +990,7 @@ describe('Check-in behavior', () => {
       ]),
       runningTimerId: timerA.id,
     })
-    api.stopTimer.mockImplementation(async (id: string) => ({
-      timer: {
-        ...(id === timerA.id ? timerA : timerB),
-        isRunning: false,
-        startedAt: null,
-        elapsedSeconds: 1830,
-      },
-    }))
+    mockStopTimerResponses([timerA, timerB], 1830)
     api.startTimer.mockImplementation(async (id: string) => ({
       timers: [{
         ...(id === timerA.id ? timerA : timerB),
@@ -1192,20 +1142,10 @@ describe('Check-in behavior', () => {
     expect(result.current.awaySeconds).toBe(5)
 
     const checkInPausedTimer = useTimerStore.getState().timers.get('step-a')![0]
-    const checkInDisabledTimer = {
-      ...timer,
-      id: 'timer-b',
-      stepId: 'step-b',
-      projectId: 'project-b',
-      checkInDisabled: true,
-    }
-    const discoveredTimer = {
-      ...timer,
-      id: 'timer-c',
-      stepId: 'step-c',
-      projectId: 'project-c',
-      checkInDisabled: false,
-    }
+    const { timerA: checkInDisabledTimer, timerB: discoveredTimer } = makeTimerPair(
+      { id: 'timer-b', stepId: 'step-b', projectId: 'project-b', checkInDisabled: true },
+      { id: 'timer-c', stepId: 'step-c', projectId: 'project-c' }
+    )
     act(() => {
       useTimerStore.setState({
         timers: new Map([
@@ -1220,13 +1160,7 @@ describe('Check-in behavior', () => {
       })
     })
     api.stopTimer.mockClear()
-    api.stopTimer.mockImplementation(async (id: string) => ({
-      timer: {
-        ...(id === checkInDisabledTimer.id ? checkInDisabledTimer : discoveredTimer),
-        isRunning: false,
-        startedAt: null,
-      },
-    }))
+    mockStopTimerResponses([checkInDisabledTimer, discoveredTimer])
 
     act(() => {
       window.dispatchEvent(new Event('pagehide'))

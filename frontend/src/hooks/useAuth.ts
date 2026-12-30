@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useProjectStore } from '../store/useProjectStore'
 import { useTimerStore } from '../store/useTimerStore'
+import { checkInManager } from './checkInManager'
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://api.khortech.com.au/api'
 
@@ -92,7 +93,10 @@ export function useAuth() {
   const updateAdminState = useCallback((admin: boolean) => {
     setIsAdmin(admin)
     useProjectStore.getState().setIsAdmin(admin)
-    if (!admin) useTimerStore.getState().clearRunningTimers()
+    if (!admin) {
+      useTimerStore.getState().clearRunningTimers()
+      checkInManager.cleanup()
+    }
   }, [])
 
   const scheduleRefresh = useCallback((token: string) => {
