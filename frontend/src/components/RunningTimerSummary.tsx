@@ -81,7 +81,6 @@ const TimerSummaryCard = memo(function TimerSummaryCard({ timer, isAdmin }: Time
 
 export const RunningTimerSummary = memo(function RunningTimerSummary({ isAdmin }: RunningTimerSummaryProps) {
   const runningTimers = useTimerStore((state) => state.runningTimers)
-  const runningTimerId = useTimerStore((state) => state.runningTimerId)
   const lifecycleError = useTimerStore((state) => state.error)
   const loadRunningTimers = useTimerStore((state) => state.loadRunningTimers)
   const [lastRunningTimerId, setLastRunningTimerId] = useState<string | null>(null)
@@ -89,32 +88,49 @@ export const RunningTimerSummary = memo(function RunningTimerSummary({ isAdmin }
     const startedAtOrder = (a.startedAt ?? '').localeCompare(b.startedAt ?? '')
     return startedAtOrder || a.id.localeCompare(b.id)
   }), [runningTimers])
-  const currentRunningTimerId = runningTimerId && runningTimers.has(runningTimerId)
-    ? runningTimerId
-    : orderedRunningTimers[orderedRunningTimers.length - 1]?.id ?? null
+  const currentRunningTimerId = orderedRunningTimers[orderedRunningTimers.length - 1]?.id ?? null
   const hasRunningTimers = orderedRunningTimers.length > 0
   const pausedTimer = useTimerStore((state) => {
     if (hasRunningTimers || !lastRunningTimerId) return null
     for (const timers of state.timers.values()) {
-      const timer = timers.find((candidate) => candidate.id === lastRunningTimerId)
+      const timer = timers.find((candidate) => candidate.id === lastRunningTimerId && !candidate.isRunning)
       if (timer) return timer
     }
     return null
   })
 
   useEffect(() => {
-    if (isAdmin) void loadRunningTimers()
+    if (!isAdmin) return
+
+    const refreshRunningTimers = () => void loadRunningTimers()
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshRunningTimers()
+    }
+
+    refreshRunningTimers()
+    window.addEventListener('focus', refreshRunningTimers)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.removeEventListener('focus', refreshRunningTimers)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [isAdmin, loadRunningTimers])
 
   useEffect(() => {
-    if (currentRunningTimerId) setLastRunningTimerId(currentRunningTimerId)
-  }, [currentRunningTimerId])
+    if (!isAdmin) {
+      setLastRunningTimerId(null)
+    } else if (currentRunningTimerId) {
+      setLastRunningTimerId(currentRunningTimerId)
+    }
+  }, [currentRunningTimerId, isAdmin])
 
-  const summaryTimers = hasRunningTimers ? orderedRunningTimers : pausedTimer ? [pausedTimer] : []
+  const summaryTimers = !isAdmin
+    ? []
+    : hasRunningTimers ? orderedRunningTimers : pausedTimer ? [pausedTimer] : []
 
   return (
     <>
-      {lifecycleError && (
+      {isAdmin && lifecycleError && (
         <p role="alert" className="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-xs text-red-300">{lifecycleError}</p>
       )}
       {summaryTimers.length > 0 && (
