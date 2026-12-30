@@ -3,8 +3,10 @@ import type { Timer } from '../types'
 
 const CHECK_IN_KEY = 'timer-check-in-preferences'
 const GRACE_PERIOD_MS = 2 * 60 * 1000
-const NOTIFICATION_TAG = 'timer-check-in'
+const NOTIFICATION_TAG_PREFIX = 'timer-check-in'
 const CONTINUE_TIMER_MESSAGE = 'timer-check-in-continue'
+
+const getNotificationTag = (timerId: string) => `${NOTIFICATION_TAG_PREFIX}:${timerId}`
 
 export interface CheckInPreferences {
   enabled: boolean
@@ -50,10 +52,8 @@ class CheckInManager {
   private snapshot: CheckInSnapshot
   private readonly timerStates = new Map<string, TimerCheckInState>()
   private pendingOrder: string[] = []
-  private notification: Notification | null = null
-  private notificationTimerId: string | null = null
-  private notificationRegistration: ServiceWorkerRegistration | null = null
-  private notificationRegistrationTimerId: string | null = null
+  private readonly notifications = new Map<string, Notification>()
+  private readonly notificationRegistrations = new Map<string, ServiceWorkerRegistration>()
   private serviceWorkerMessageHandler: ((event: MessageEvent) => void) | null = null
 
   constructor() {
@@ -279,11 +279,13 @@ class CheckInManager {
     this.dismissNotification(timerId)
     const state = this.timerStates.get(timerId)
     if (!state?.gracePeriodTimeout) return
+    const project = state.timer.projectTitle ?? state.timer.projectId
+    const step = state.timer.stepContent ?? state.timer.stepId
     const options = {
-      body: `Still working on this task? Select Continue Timer to keep the existing Timer running. It will pause in 2 minutes if you don't respond.`,
+      body: `${project} · ${step}\nStill working on this task? Select Continue Timer to keep the existing Timer running. It will pause in 2 minutes if you don't respond.`,
       icon: '/favicon.svg',
       requireInteraction: true,
-      tag: NOTIFICATION_TAG,
+      tag: getNotificationTag(timerId),
       data: { timerId },
       actions: [{ action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' }],
     } as NotificationOptions & { actions: Array<{ action: string; title: string; icon?: string }> }
@@ -294,8 +296,7 @@ class CheckInManager {
         if (registration) {
           if (this.timerStates.get(timerId) !== state || !state.gracePeriodTimeout) return
           await registration.showNotification('Continue Timer', options)
-          this.notificationRegistration = registration
-          this.notificationRegistrationTimerId = timerId
+          this.notificationRegistrations.set(timerId, registration)
           return
         }
       } catch {
@@ -306,14 +307,12 @@ class CheckInManager {
     try {
       if (this.timerStates.get(timerId) !== state || !state.gracePeriodTimeout) return
       const notification = new Notification('Continue Timer', options)
-      this.notification = notification
-      this.notificationTimerId = timerId
+      this.notifications.set(timerId, notification)
       notification.onclick = () => {
         void this.handleNotificationClick(timerId).finally(() => {
           notification.close()
-          if (this.notification === notification) {
-            this.notification = null
-            this.notificationTimerId = null
+          if (this.notifications.get(timerId) === notification) {
+            this.notifications.delete(timerId)
           }
         })
       }
@@ -392,27 +391,24 @@ class CheckInManager {
   }
 
   private dismissNotification(timerId?: string) {
-    if (
-      timerId &&
-      this.notificationTimerId !== timerId &&
-      this.notificationRegistrationTimerId !== timerId
-    ) return
-
-    if (!timerId || this.notificationTimerId === timerId) {
-      this.notification?.close()
-      this.notification = null
-      this.notificationTimerId = null
+    if (!timerId) {
+      const timerIds = new Set([
+        ...this.notifications.keys(),
+        ...this.notificationRegistrations.keys(),
+      ])
+      for (const id of timerIds) this.dismissNotification(id)
+      return
     }
 
-    if (!timerId || this.notificationRegistrationTimerId === timerId) {
-      const registration = this.notificationRegistration
-      this.notificationRegistration = null
-      this.notificationRegistrationTimerId = null
-      if (registration) {
-        void registration.getNotifications({ tag: NOTIFICATION_TAG })
-          .then((notifications) => notifications.forEach((notification) => notification.close()))
-          .catch(() => {})
-      }
+    this.notifications.get(timerId)?.close()
+    this.notifications.delete(timerId)
+
+    const registration = this.notificationRegistrations.get(timerId)
+    this.notificationRegistrations.delete(timerId)
+    if (registration) {
+      void registration.getNotifications({ tag: getNotificationTag(timerId) })
+        .then((notifications) => notifications.forEach((notification) => notification.close()))
+        .catch(() => {})
     }
   }
 

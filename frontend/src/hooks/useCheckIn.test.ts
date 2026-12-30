@@ -217,6 +217,90 @@ describe('Check-in behavior', () => {
     expect(notifications).toHaveLength(2)
   })
 
+  it('routes simultaneous fallback notifications to their exact Timers during grace', async () => {
+    const timerA = {
+      ...timer,
+      checkInDisabled: false,
+      projectTitle: 'Project Alpha',
+      stepContent: 'Step Alpha',
+    }
+    const timerB = {
+      ...timer,
+      id: 'timer-b',
+      stepId: 'step-b',
+      projectId: 'project-b',
+      checkInDisabled: false,
+      projectTitle: 'Project Beta',
+      stepContent: 'Step Beta',
+    }
+    useTimerStore.setState({
+      timers: new Map([
+        ['step-a', [timerA]],
+        ['step-b', [timerB]],
+      ]),
+      runningTimers: new Map([
+        [timerA.id, timerA],
+        [timerB.id, timerB],
+      ]),
+      runningTimerId: timerA.id,
+    })
+    api.stopTimer.mockImplementation(async (id: string) => ({
+      timer: {
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: 1830,
+      },
+    }))
+    const { result } = renderHook(() => useCheckIn())
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(2)
+    const [notificationA, notificationB] = notifications
+    expect(notificationA.options).toMatchObject({
+      tag: 'timer-check-in:timer-a',
+      data: { timerId: timerA.id },
+    })
+    expect(notificationA.options?.body).toContain('Project Alpha')
+    expect(notificationA.options?.body).toContain('Step Alpha')
+    expect(notificationB.options).toMatchObject({
+      tag: 'timer-check-in:timer-b',
+      data: { timerId: timerB.id },
+    })
+    expect(notificationB.options?.body).toContain('Project Beta')
+    expect(notificationB.options?.body).toContain('Step Beta')
+
+    act(() => {
+      notificationA.onclick?.(new MouseEvent('click'))
+    })
+
+    expect(notificationA.close).toHaveBeenCalled()
+    expect(notificationB.close).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
+    })
+
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.stopTimer).toHaveBeenCalledWith(timerB.id)
+    expect(api.startTimer).not.toHaveBeenCalled()
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(true)
+    expect(useTimerStore.getState().timers.get('step-b')?.[0]?.isRunning).toBe(false)
+    expect(result.current.pendingCheckIn?.timer.id).toBe(timerB.id)
+    expect(notificationB.close).not.toHaveBeenCalled()
+
+    act(() => result.current.skipCheckIn(timerB.id))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(28 * 60 * 1000)
+    })
+
+    expect(notifications).toHaveLength(3)
+    expect(notifications[2].options?.data).toEqual({ timerId: timerA.id })
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+  })
+
   it('resumes only the Check-in-paused Timer from its notification', async () => {
     const enabledTimer = { ...timer, checkInDisabled: false }
     useTimerStore.setState({
@@ -541,6 +625,159 @@ describe('Check-in behavior', () => {
     expect(focus).not.toHaveBeenCalled()
     expect(open).not.toHaveBeenCalled()
     expect(window.location.href).toBe(initialHref)
+  })
+
+  it('resumes only the owned pending Timer from a service-worker action', async () => {
+    const timerA = {
+      ...timer,
+      checkInDisabled: false,
+      projectTitle: 'Project Alpha',
+      stepContent: 'Step Alpha',
+    }
+    const timerB = {
+      ...timer,
+      id: 'timer-b',
+      stepId: 'step-b',
+      projectId: 'project-b',
+      checkInDisabled: false,
+      projectTitle: 'Project Beta',
+      stepContent: 'Step Beta',
+    }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [timerA]]]),
+      runningTimers: new Map([[timerA.id, timerA]]),
+      runningTimerId: timerA.id,
+    })
+    const settings = renderHook(() => useCheckIn({ manageTimers: false }))
+    act(() => settings.result.current.savePreferences({ includeAwayTime: true }))
+    settings.unmount()
+    api.stopTimer.mockImplementation(async (id: string) => ({
+      timer: {
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: false,
+        startedAt: null,
+        elapsedSeconds: id === timerA.id ? 1830 : 1950,
+      },
+    }))
+    api.startTimer.mockImplementation(async (id: string) => ({
+      timers: [{
+        ...(id === timerA.id ? timerA : timerB),
+        isRunning: true,
+        elapsedSeconds: id === timerA.id ? 1845 : 1955,
+        startedAt: new Date().toISOString(),
+      }],
+    }))
+    const closeA = vi.fn()
+    const closeB = vi.fn()
+    const registration = {
+      showNotification: vi.fn(async () => undefined),
+      getNotifications: vi.fn(async ({ tag }: { tag: string }) => {
+        if (tag === 'timer-check-in:timer-a') return [{ close: closeA }]
+        if (tag === 'timer-check-in:timer-b') return [{ close: closeB }]
+        return []
+      }),
+    }
+    let messageHandler: ((event: MessageEvent) => void) | undefined
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn(async () => registration),
+        addEventListener: vi.fn((type: string, handler: (event: MessageEvent) => void) => {
+          if (type === 'message') messageHandler = handler
+        }),
+        removeEventListener: vi.fn(),
+      },
+    })
+    const { result } = renderHook(() => useCheckIn())
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const initialHref = window.location.href
+
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-continue', timerId: timerA.id },
+      }))
+      await vi.advanceTimersByTimeAsync(10 * 1000)
+    })
+    const startedTimerB = { ...timerB, startedAt: new Date().toISOString() }
+    act(() => {
+      useTimerStore.setState({
+        timers: new Map([
+          ['step-a', [timerA]],
+          ['step-b', [startedTimerB]],
+        ]),
+        runningTimers: new Map([
+          [timerA.id, timerA],
+          [startedTimerB.id, startedTimerB],
+        ]),
+        runningTimerId: startedTimerB.id,
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32 * 60 * 1000 + 5000)
+    })
+
+    expect(result.current.pendingCheckIns.map((pending) => [pending.timer.id, pending.awaySeconds])).toEqual([
+      [timerA.id, 15],
+      [timerB.id, 5],
+    ])
+    expect(registration.showNotification).toHaveBeenNthCalledWith(1, 'Continue Timer', expect.objectContaining({
+      tag: 'timer-check-in:timer-a',
+      data: { timerId: timerA.id },
+      body: expect.stringContaining('Project Alpha · Step Alpha'),
+    }))
+    expect(registration.showNotification).toHaveBeenNthCalledWith(2, 'Continue Timer', expect.objectContaining({
+      tag: 'timer-check-in:timer-b',
+      data: { timerId: timerB.id },
+      body: expect.stringContaining('Project Beta · Step Beta'),
+    }))
+    expect(api.startTimer).not.toHaveBeenCalled()
+
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-continue', timerId: 'unowned-timer' },
+      }))
+      await Promise.resolve()
+    })
+    expect(registration.getNotifications).not.toHaveBeenCalled()
+    expect(api.startTimer).not.toHaveBeenCalled()
+    expect(api.updateTimer).not.toHaveBeenCalled()
+
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-continue', timerId: timerB.id },
+      }))
+      await Promise.resolve()
+    })
+
+    expect(api.updateTimer).toHaveBeenCalledTimes(1)
+    expect(api.updateTimer).toHaveBeenCalledWith(timerB.id, { elapsedSeconds: 1955 })
+    expect(api.startTimer).toHaveBeenCalledTimes(1)
+    expect(api.startTimer).toHaveBeenCalledWith(timerB.id)
+    expect(registration.getNotifications).toHaveBeenCalledTimes(1)
+    expect(registration.getNotifications).toHaveBeenCalledWith({ tag: 'timer-check-in:timer-b' })
+    expect(closeB).toHaveBeenCalled()
+    expect(closeA).not.toHaveBeenCalled()
+    expect(result.current.pendingCheckIns).toHaveLength(1)
+    expect(result.current.pendingCheckIn?.timer.id).toBe(timerA.id)
+    expect(result.current.awaySeconds).toBe(15)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(false)
+    expect(useTimerStore.getState().timers.get('step-b')?.[0]?.isRunning).toBe(true)
+    expect(focus).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(window.location.href).toBe(initialHref)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-continue', timerId: timerB.id },
+      }))
+      await Promise.resolve()
+    })
+    expect(api.updateTimer).toHaveBeenCalledTimes(1)
+    expect(api.startTimer).toHaveBeenCalledTimes(1)
+    expect(result.current.pendingCheckIn?.timer.id).toBe(timerA.id)
+    expect(result.current.awaySeconds).toBe(18)
   })
 
   it('keeps independent intervals and grace periods when another Timer starts later', async () => {

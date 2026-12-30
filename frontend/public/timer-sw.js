@@ -5,7 +5,7 @@ self.addEventListener('notificationclick', (event) => {
 
   event.notification.close()
   const timerId = event.notification.data?.timerId
-  if (!timerId) return
+  if (typeof timerId !== 'string' || !timerId) return
 
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
