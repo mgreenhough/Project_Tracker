@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Timer, TimerIdentity } from '../types'
 import {
   fetchTimers,
+  fetchRunningTimers,
   createTimer,
   updateTimer,
   deleteTimer,
@@ -23,6 +24,7 @@ interface TimerStoreState {
 interface TimerStoreActions {
   // Timer CRUD
   loadTimers: (stepId: string) => Promise<void>
+  loadRunningTimers: () => Promise<void>
   addTimer: (stepId: string, projectId: string, description?: string) => Promise<Timer | undefined>
   updateTimerById: (id: string, stepId: string, updates: { description?: string; checkInDisabled?: boolean; elapsedSeconds?: number }) => Promise<boolean>
   removeTimer: (identity: TimerIdentity) => Promise<void>
@@ -54,6 +56,13 @@ function formatTime(totalSeconds: number): string {
 
 function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
+}
+
+function preserveTimerContext(timer: Timer, previous?: Timer): Timer {
+  const projectTitle = timer.projectTitle ?? previous?.projectTitle
+  const stepContent = timer.stepContent ?? previous?.stepContent
+  if (projectTitle === timer.projectTitle && stepContent === timer.stepContent) return timer
+  return { ...timer, projectTitle, stepContent }
 }
 
 function withLegacyRunningTimer(runningTimers: Map<string, Timer>, preferredId?: string | null) {
@@ -115,10 +124,15 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
     set({ isLoading: true, error: null })
     try {
       const data = await fetchTimers(stepId)
-      const timers = data.timers
+      const fetchedTimers = data.timers
 
       set((state) => {
         const newTimers = new Map(state.timers)
+        const previousTimers = newTimers.get(stepId) || []
+        const timers = fetchedTimers.map((timer) => preserveTimerContext(
+          timer,
+          previousTimers.find((candidate) => candidate.id === timer.id) ?? state.runningTimers.get(timer.id)
+        ))
         newTimers.set(stepId, timers)
         return {
           timers: newTimers,
@@ -128,6 +142,39 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
       })
     } catch (err: unknown) {
       set({ error: getErrorMessage(err, 'Failed to load timers'), isLoading: false })
+    }
+  },
+
+  loadRunningTimers: async () => {
+    set({ isLoading: true, error: null })
+    try {
+      const data = await fetchRunningTimers()
+      const discoveredTimers = data.timers.filter((timer) => timer.isRunning)
+
+      set((state) => {
+        const timers = new Map(state.timers)
+        for (const discoveredTimer of discoveredTimers) {
+          const stepTimers = timers.get(discoveredTimer.stepId) || []
+          const existingIndex = stepTimers.findIndex((timer) => timer.id === discoveredTimer.id)
+          if (existingIndex === -1) {
+            timers.set(discoveredTimer.stepId, [...stepTimers, discoveredTimer])
+          } else {
+            timers.set(
+              discoveredTimer.stepId,
+              stepTimers.map((timer) => timer.id === discoveredTimer.id ? discoveredTimer : timer)
+            )
+          }
+        }
+
+        const runningTimers = new Map(discoveredTimers.map((timer) => [timer.id, timer]))
+        return {
+          timers,
+          ...withLegacyRunningTimer(runningTimers, state.runningTimerId),
+          isLoading: false,
+        }
+      })
+    } catch (err: unknown) {
+      set({ error: getErrorMessage(err, 'Failed to load running timers'), isLoading: false })
     }
   },
 
@@ -256,16 +303,19 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
         const runningTimers = new Map(state.runningTimers)
         for (const changedTimer of data.timers) {
           const stepTimers = timers.get(changedTimer.stepId)
+          const previousTimer = stepTimers?.find((timer) => timer.id === changedTimer.id)
+            ?? runningTimers.get(changedTimer.id)
+          const timerWithContext = preserveTimerContext(changedTimer, previousTimer)
           if (stepTimers) {
             timers.set(
               changedTimer.stepId,
-              stepTimers.map((timer) => (timer.id === changedTimer.id ? changedTimer : timer))
+              stepTimers.map((timer) => (timer.id === changedTimer.id ? timerWithContext : timer))
             )
           } else if (changedTimer.id === id) {
-            timers.set(changedTimer.stepId, [changedTimer])
+            timers.set(changedTimer.stepId, [timerWithContext])
           }
-          if (changedTimer.isRunning) runningTimers.set(changedTimer.id, changedTimer)
-          else runningTimers.delete(changedTimer.id)
+          if (timerWithContext.isRunning) runningTimers.set(timerWithContext.id, timerWithContext)
+          else runningTimers.delete(timerWithContext.id)
         }
         return {
           timers,
@@ -319,12 +369,17 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
 
       set((state) => {
         const timers = new Map(state.timers)
+        const stepTimers = timers.get(stepId) || []
+        const timerWithContext = preserveTimerContext(
+          updatedTimer,
+          stepTimers.find((timer) => timer.id === id) ?? state.runningTimers.get(id)
+        )
         timers.set(
           stepId,
-          (timers.get(stepId) || []).map((timer) => (timer.id === id ? updatedTimer : timer))
+          stepTimers.map((timer) => (timer.id === id ? timerWithContext : timer))
         )
         const runningTimers = new Map(state.runningTimers)
-        if (updatedTimer.isRunning) runningTimers.set(id, updatedTimer)
+        if (timerWithContext.isRunning) runningTimers.set(id, timerWithContext)
         else runningTimers.delete(id)
         return { timers, ...withLegacyRunningTimer(runningTimers, state.runningTimerId) }
       })
@@ -360,12 +415,17 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
 
       set((state) => {
         const timers = new Map(state.timers)
+        const stepTimers = timers.get(stepId) || []
+        const timerWithContext = preserveTimerContext(
+          updatedTimer,
+          stepTimers.find((timer) => timer.id === id) ?? state.runningTimers.get(id)
+        )
         timers.set(
           stepId,
-          (timers.get(stepId) || []).map((candidate) => (candidate.id === id ? updatedTimer : candidate))
+          stepTimers.map((timer) => (timer.id === id ? timerWithContext : timer))
         )
         const runningTimers = new Map(state.runningTimers)
-        if (updatedTimer.isRunning) runningTimers.set(id, updatedTimer)
+        if (timerWithContext.isRunning) runningTimers.set(id, timerWithContext)
         else runningTimers.delete(id)
         return { timers, ...withLegacyRunningTimer(runningTimers, state.runningTimerId) }
       })
@@ -394,7 +454,9 @@ export const useTimerStore = create<TimerStore>()((set, get) => {
   },
 
   getTimerDisplayTime: (id: string, stepId: string) => {
-    const timer = get().timers.get(stepId)?.find((t) => t.id === id)
+    const state = get()
+    const timer = state.runningTimers.get(id)
+      ?? state.timers.get(stepId)?.find((candidate) => candidate.id === id)
     if (!timer) return '00:00:00'
 
     let totalSeconds = timer.elapsedSeconds

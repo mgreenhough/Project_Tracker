@@ -17,11 +17,11 @@ const authToken = jwt.sign(
 let app: express.Express
 let testDb: Database.Database
 
-function seedTimer(id: string, stepId: string, isRunning: boolean, startedAt: string | null, elapsedSeconds: number) {
+function seedTimer(id: string, stepId: string, isRunning: boolean, startedAt: string | null, elapsedSeconds: number, projectId = 'project-1') {
   testDb.prepare(`
     INSERT INTO timers (id, step_id, project_id, description, elapsed_seconds, is_running, started_at, check_in_disabled, created_at, updated_at)
-    VALUES (?, ?, 'project-1', ?, ?, ?, ?, 0, ?, ?)
-  `).run(id, stepId, id, elapsedSeconds, isRunning ? 1 : 0, startedAt, now, now)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+  `).run(id, stepId, projectId, id, elapsedSeconds, isRunning ? 1 : 0, startedAt, now, now)
 }
 
 describe('Timer lifecycle', () => {
@@ -58,6 +58,71 @@ describe('Timer lifecycle', () => {
 
   afterAll(() => {
     if (testDb) testDb.close()
+  })
+
+  it('requires authentication for application-wide running Timer discovery', async () => {
+    const response = await request(app).get('/api/timers/running')
+
+    expect(response.status).toBe(401)
+    expect(response.body.timers).toBeUndefined()
+  })
+
+  it('discovers all and only running Timers with context across hidden Projects in deterministic order', async () => {
+    testDb.prepare(`
+      INSERT INTO tabs (id, name, visibility, sort_order, created_at)
+      VALUES ('tab-2', 'Second tab', 'private', 1, ?)
+    `).run(now)
+    testDb.prepare(`
+      INSERT INTO projects (id, title, priority_index, is_public, is_archived, is_deleted, tab_id, created_at, updated_at)
+      VALUES
+        ('project-private', 'Private Project', 1, 0, 0, 0, 'tab-2', ?, ?),
+        ('project-archived', 'Archived Project', 2, 1, 1, 0, '00000000-0000-0000-0000-000000000001', ?, ?),
+        ('project-deleted', 'Deleted Project', 3, 1, 0, 1, '00000000-0000-0000-0000-000000000001', ?, ?)
+    `).run(now, now, now, now, now, now)
+    testDb.prepare(`
+      INSERT INTO steps (id, project_id, content, step_order, status, created_at, updated_at)
+      VALUES
+        ('step-private', 'project-private', 'Unmounted private Step', 0, 'CLEAR', ?, ?),
+        ('step-archived', 'project-archived', 'Archived Step', 0, 'CLEAR', ?, ?),
+        ('step-deleted', 'project-deleted', 'Deleted Step', 0, 'CLEAR', ?, ?)
+    `).run(now, now, now, now, now, now)
+
+    seedTimer('timer-c', 'step-private', true, '2025-12-31T23:59:59.000Z', 4, 'project-private')
+    seedTimer('timer-0', 'step-archived', true, '2026-01-01T00:00:05.000Z', 8, 'project-archived')
+    seedTimer('timer-z', 'step-deleted', true, '2026-01-01T00:00:08.000Z', 16, 'project-deleted')
+    seedTimer('timer-paused', 'step-private', false, null, 32, 'project-private')
+
+    const response = await request(app)
+      .get('/api/timers/running')
+      .set('Authorization', `Bearer ${authToken}`)
+
+    expect(response.status).toBe(200)
+    expect(response.body.timers.map((timer: { id: string }) => timer.id)).toEqual([
+      'timer-c',
+      'timer-0',
+      'timer-a',
+      'timer-z',
+    ])
+    expect(response.body.timers.every((timer: { isRunning: boolean }) => timer.isRunning)).toBe(true)
+    expect(response.body.timers).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: 'timer-c',
+        projectId: 'project-private',
+        stepId: 'step-private',
+        projectTitle: 'Private Project',
+        stepContent: 'Unmounted private Step',
+      }),
+      expect.objectContaining({
+        id: 'timer-0',
+        projectTitle: 'Archived Project',
+        stepContent: 'Archived Step',
+      }),
+      expect.objectContaining({
+        id: 'timer-z',
+        projectTitle: 'Deleted Project',
+        stepContent: 'Deleted Step',
+      }),
+    ]))
   })
 
   it('starts only the requested Timer without changing an existing running Timer', async () => {

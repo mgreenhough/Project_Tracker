@@ -297,6 +297,12 @@ export async function fetchTimers(stepId: string): Promise<{ timers: Timer[] }> 
   return (await parseJsonBody(res)) as { timers: Timer[] }
 }
 
+export async function fetchRunningTimers(): Promise<{ timers: Timer[] }> {
+  const res = await fetchWithAuth('/timers/running')
+  if (!res.ok) throw await parseErrorBody(res, 'Failed to fetch running timers')
+  return (await parseJsonBody(res)) as { timers: Timer[] }
+}
+
 export async function createTimer(stepId: string, projectId: string, description: string = '') {
   const res = await fetchWithAuth('/timers', {
     method: 'POST',
