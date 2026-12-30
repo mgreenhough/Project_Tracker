@@ -1,9 +1,11 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
 import express from 'express'
 import Database from 'better-sqlite3'
 import jwt from 'jsonwebtoken'
 import timerRoutes from '../routes/timers.js'
+import projectRoutes from '../routes/projects.js'
+import tabRoutes from '../routes/tabs.js'
 import { initDb } from '../db/database.js'
 
 const now = new Date().toISOString()
@@ -24,6 +26,8 @@ function seedTimer(id: string, stepId: string, isRunning: boolean, startedAt: st
 
 describe('Timer lifecycle', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-01T00:00:10.000Z'))
     testDb = new Database(':memory:')
     testDb.pragma('foreign_keys = ON')
     initDb(testDb)
@@ -44,25 +48,58 @@ describe('Timer lifecycle', () => {
     app = express()
     app.use(express.json())
     app.use('/api/timers', timerRoutes)
+    app.use('/api/projects', projectRoutes)
+    app.use('/api/tabs', tabRoutes)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   afterAll(() => {
     if (testDb) testDb.close()
   })
 
-  it('returns every Timer changed when starting another Timer', async () => {
+  it('starts only the requested Timer without changing an existing running Timer', async () => {
+    const before = await request(app)
+      .get('/api/timers?stepId=step-a')
+      .set('Authorization', `Bearer ${authToken}`)
+
     const response = await request(app)
       .post('/api/timers/timer-b/start')
       .set('Authorization', `Bearer ${authToken}`)
 
     expect(response.status).toBe(200)
-    expect(response.body.timers).toHaveLength(2)
-    expect(response.body.timers).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'timer-a', isRunning: false, startedAt: null }),
-      expect.objectContaining({ id: 'timer-b', isRunning: true }),
-    ]))
-    expect(response.body.timers.find((timer: { id: string }) => timer.id === 'timer-a').elapsedSeconds)
-      .toBeGreaterThanOrEqual(35)
+    expect(response.body.timers).toHaveLength(1)
+    expect(response.body.timers[0]).toMatchObject({ id: 'timer-b', isRunning: true })
+
+    const after = await request(app)
+      .get('/api/timers?stepId=step-a')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(after.body.timers[0]).toMatchObject({
+      id: 'timer-a',
+      isRunning: true,
+      elapsedSeconds: before.body.timers[0].elapsedSeconds,
+      startedAt: before.body.timers[0].startedAt,
+    })
+  })
+
+  it('returns an already-running Timer unchanged without restarting its active segment', async () => {
+    const before = await request(app)
+      .get('/api/timers?stepId=step-a')
+      .set('Authorization', `Bearer ${authToken}`)
+
+    const response = await request(app)
+      .post('/api/timers/timer-a/start')
+      .set('Authorization', `Bearer ${authToken}`)
+
+    expect(response.status).toBe(200)
+    expect(response.body.timers).toEqual([before.body.timers[0]])
+
+    const after = await request(app)
+      .get('/api/timers?stepId=step-a')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(after.body.timers).toEqual(before.body.timers)
   })
 
   it('keeps the previous Timer running if starting the requested Timer fails', async () => {
@@ -92,7 +129,7 @@ describe('Timer lifecycle', () => {
     expect(secondStep.body.timers[0]).toMatchObject({ id: 'timer-b', isRunning: false })
   })
 
-  it('leaves only one Timer running when starts race', async () => {
+  it('persists both running states when starts race', async () => {
     const responses = await Promise.all([
       request(app)
         .post('/api/timers/timer-a/start')
@@ -111,9 +148,76 @@ describe('Timer lifecycle', () => {
     ])
 
     expect(responses.map((response) => response.status)).toEqual([200, 200])
-    expect([
-      ...firstStep.body.timers,
-      ...secondStep.body.timers,
-    ].filter((timer: { isRunning: boolean }) => timer.isRunning)).toHaveLength(1)
+    expect(firstStep.body.timers[0]).toMatchObject({ id: 'timer-a', isRunning: true })
+    expect(secondStep.body.timers[0]).toMatchObject({ id: 'timer-b', isRunning: true })
+  })
+
+  it('keeps another running Timer untouched across stop, resume, reset, and delete', async () => {
+    const before = await request(app)
+      .get('/api/timers?stepId=step-a')
+      .set('Authorization', `Bearer ${authToken}`)
+    const runningA = before.body.timers[0]
+    const start = await request(app)
+      .post('/api/timers/timer-b/start')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(start.status).toBe(200)
+
+    const stop = await request(app)
+      .post('/api/timers/timer-b/stop')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(stop.status).toBe(200)
+    expect(stop.body.timer).toMatchObject({ id: 'timer-b', isRunning: false, startedAt: null })
+    expect(stop.body.timer.elapsedSeconds).toBeGreaterThanOrEqual(12)
+
+    const resume = await request(app)
+      .post('/api/timers/timer-b/start')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(resume.status).toBe(200)
+    expect(resume.body.timers).toHaveLength(1)
+    expect(resume.body.timers[0]).toMatchObject({ id: 'timer-b', isRunning: true })
+
+    const reset = await request(app)
+      .post('/api/timers/timer-b/reset')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(reset.status).toBe(200)
+    expect(reset.body.timer).toMatchObject({ id: 'timer-b', elapsedSeconds: 0, isRunning: false })
+
+    const remove = await request(app)
+      .delete('/api/timers/timer-b')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(remove.status).toBe(204)
+
+    const firstStep = await request(app)
+      .get('/api/timers?stepId=step-a')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(firstStep.body.timers[0]).toMatchObject({
+      id: 'timer-a',
+      isRunning: true,
+      elapsedSeconds: 30,
+      startedAt: runningA.startedAt,
+    })
+  })
+
+  it('adds every running Timer banked and active duration to Project and Tab totals', async () => {
+    const start = await request(app)
+      .post('/api/timers/timer-b/start')
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(start.status).toBe(200)
+
+    vi.setSystemTime(new Date('2026-01-01T00:00:15.000Z'))
+    const [projectTotal, tabTotal] = await Promise.all([
+      request(app)
+        .get('/api/projects/project-1/total-time')
+        .set('Authorization', `Bearer ${authToken}`),
+      request(app)
+        .get('/api/tabs/00000000-0000-0000-0000-000000000001/total-time')
+        .set('Authorization', `Bearer ${authToken}`),
+    ])
+
+    // Timer A: 30 banked + 10 active. Timer B: 12 banked + 5 active.
+    expect(projectTotal.status).toBe(200)
+    expect(tabTotal.status).toBe(200)
+    expect(projectTotal.body.totalSeconds).toBe(57)
+    expect(tabTotal.body.totalSeconds).toBe(57)
   })
 })

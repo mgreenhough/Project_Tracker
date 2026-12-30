@@ -146,7 +146,7 @@ class CheckInManager {
       if (!updated) return
     }
 
-    await useTimerStore.getState().startTimerById(timer.id, timer.stepId)
+    await useTimerStore.getState().startTimerById({ id: timer.id, stepId: timer.stepId })
   }
 
   skipCheckIn = () => {
@@ -166,7 +166,10 @@ class CheckInManager {
     this.dismissNotification()
     this.runningTimer = { ...timer, isRunning: false }
     this.setCheckInState(false, 0, null)
-    void useTimerStore.getState().stopTimerById(timer.id, timer.stepId, { keepalive: true })
+    void useTimerStore.getState().stopTimerById(
+      { id: timer.id, stepId: timer.stepId },
+      { keepalive: true }
+    )
   }
 
   cleanup = () => {
@@ -202,7 +205,7 @@ class CheckInManager {
         this.runningTimer = { ...timerToStop, isRunning: false }
         this.setCheckInState(true, 0, Date.now())
         this.startAwayInterval()
-        void useTimerStore.getState().stopTimerById(timerToStop.id, timerToStop.stepId)
+        void useTimerStore.getState().stopTimerById({ id: timerToStop.id, stepId: timerToStop.stepId })
       }, GRACE_PERIOD_MS)
     }, intervalMs)
   }
