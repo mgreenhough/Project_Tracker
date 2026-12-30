@@ -163,6 +163,8 @@ describe('Check-in behavior', () => {
     })
     const { result } = renderHook(() => useCheckIn())
     const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const initialHref = window.location.href
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
@@ -184,6 +186,8 @@ describe('Check-in behavior', () => {
     expect(notifications[0].close).toHaveBeenCalled()
     expect(result.current.isCheckInPending).toBe(false)
     expect(focus).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(window.location.href).toBe(initialHref)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
@@ -223,13 +227,18 @@ describe('Check-in behavior', () => {
         startedAt: new Date().toISOString(),
       }],
     })
-    vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const initialHref = window.location.href
     await act(async () => {
       notifications[0].onclick?.(new MouseEvent('click'))
       await Promise.resolve()
     })
 
     expect(notifications[0].close).toHaveBeenCalled()
+    expect(focus).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(window.location.href).toBe(initialHref)
     expect(api.updateTimer).toHaveBeenCalledWith('timer-a', { elapsedSeconds: 1835 })
     expect(api.startTimer).toHaveBeenCalledWith('timer-a')
     expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
@@ -491,6 +500,9 @@ describe('Check-in behavior', () => {
     }
     vi.stubGlobal('Notification', MobileNotification)
     renderHook(() => useCheckIn())
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const initialHref = window.location.href
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
@@ -511,6 +523,9 @@ describe('Check-in behavior', () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
     })
     expect(api.stopTimer).not.toHaveBeenCalled()
+    expect(focus).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(window.location.href).toBe(initialHref)
   })
 
   it('pauses the running Timer with a keepalive request when the browser page closes', async () => {
