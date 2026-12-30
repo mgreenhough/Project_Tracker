@@ -31,12 +31,16 @@ interface SortableTabItemProps {
   onDelete: (id: string) => void
 }
 
+const isTopDeckTab = (tab: Tab) => tab.name.trim().toLowerCase() === 'top deck'
+const topDeckIdentityClasses = "text-neon-pink after:absolute after:bottom-0 after:left-3 after:right-3 after:h-0.5 after:bg-neon-pink after:shadow-[0_0_8px_rgba(255,0,255,0.65)] after:content-['']"
+
 const SortableTabItem = memo(function SortableTabItem({
   tab, isActive, isAdmin, isReordering, onSelect, onToggleVisibility, onDelete
 }: SortableTabItemProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [nameValue, setNameValue] = useState(tab.name)
   const inputRef = useRef<HTMLInputElement>(null)
+  const isTopDeck = isTopDeckTab(tab)
 
   const {
     attributes,
@@ -99,8 +103,10 @@ const SortableTabItem = memo(function SortableTabItem({
         group relative flex items-center gap-2 px-4 py-2 rounded-t-lg text-sm font-medium cursor-pointer
         transition-colors select-none
         ${isActive
-          ? 'bg-gray-800 text-white border-t border-l border-r border-neon-blue shadow-[0_-2px_12px_rgba(0,200,255,0.2)]'
-          : 'bg-gray-900/60 text-gray-400 hover:bg-gray-800/80 hover:text-gray-200'
+          ? `bg-gray-800 border-t border-l border-r border-neon-blue shadow-[0_-2px_12px_rgba(0,200,255,0.2)] ${isTopDeck ? topDeckIdentityClasses : 'text-white'}`
+          : isTopDeck
+            ? `bg-gray-900/60 border-t border-l border-r border-neon-pink shadow-[0_-2px_12px_rgba(255,0,255,0.14)] hover:bg-gray-800/80 ${topDeckIdentityClasses}`
+            : 'bg-gray-900/60 text-gray-400 hover:bg-gray-800/80 hover:text-gray-200'
         }
       `}
       role="tab"
@@ -314,7 +320,10 @@ export const TabBar = memo(function TabBar({ isAdmin }: TabBarProps) {
       <DragOverlay dropAnimation={null}>
         {activeTab ? (
           <div
-            className="group relative flex items-center gap-2 px-4 py-2 rounded-t-lg text-sm font-medium cursor-pointer bg-gray-800 text-white border-t border-l border-r border-gray-700 select-none"
+            className={`
+              group relative flex items-center gap-2 px-4 py-2 rounded-t-lg text-sm font-medium cursor-pointer bg-gray-800 border-t border-l border-r select-none
+              ${isTopDeckTab(activeTab) ? `border-neon-pink ${topDeckIdentityClasses}` : 'border-gray-700 text-white'}
+            `}
             style={{ transform: 'scale(1.05)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}
           >
             <span className="truncate max-w-[120px]">{activeTab.name}</span>
