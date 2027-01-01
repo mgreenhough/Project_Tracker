@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import timerServiceWorker from '../../public/timer-sw.js?raw'
 import type { Timer } from '../types'
 import { CheckInModal } from '../components/CheckInModal'
 import { RunningTimerSummary } from '../components/RunningTimerSummary'
@@ -603,6 +604,130 @@ describe('Check-in behavior', () => {
     expect(focus).not.toHaveBeenCalled()
     expect(open).not.toHaveBeenCalled()
     expect(window.location.href).toBe(initialHref)
+  })
+
+  it('uses the updated notification worker to pause the exact running Timer during the Check-in grace period', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimers: new Map([[enabledTimer.id, enabledTimer]]),
+      runningTimerId: enabledTimer.id,
+    })
+    mockStopTimerResponses([enabledTimer])
+    const registrationNotificationClose = vi.fn()
+    const registration = {
+      showNotification: vi.fn(async () => undefined),
+      getNotifications: vi.fn(async () => [{ close: registrationNotificationClose }]),
+    }
+    let messageHandler: ((event: MessageEvent) => void) | undefined
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn(async () => registration),
+        addEventListener: vi.fn((type: string, handler: (event: MessageEvent) => void) => {
+          if (type === 'message') messageHandler = handler
+        }),
+        removeEventListener: vi.fn(),
+      },
+    })
+    renderHook(() => useCheckIn())
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
+    })
+    expect(registration.showNotification).toHaveBeenCalledWith('Continue Timer', expect.objectContaining({
+      actions: expect.arrayContaining([
+        { action: 'pause', title: 'Pause Timer', icon: '/favicon.svg' },
+      ]),
+      data: { timerId: enabledTimer.id },
+    }))
+
+    const client = {
+      postMessage: vi.fn((data: { type: string; timerId: string }) => {
+        messageHandler?.(new MessageEvent('message', { data }))
+      }),
+      focus: vi.fn(async () => undefined),
+      navigate: vi.fn(async () => undefined),
+    }
+    let shouldActivateUpdatedWorker = false
+    const skipWaiting = vi.fn(async () => {
+      shouldActivateUpdatedWorker = true
+    })
+    const claim = vi.fn(async () => undefined)
+    const loadWorker = (source: string) => {
+      const listeners = new Map<string, (event: any) => void>()
+      const self = {
+        addEventListener: vi.fn((type: string, listener: (event: any) => void) => {
+          listeners.set(type, listener)
+        }),
+        clients: {
+          matchAll: vi.fn(async () => [client]),
+          claim,
+          openWindow: vi.fn(async () => undefined),
+        },
+        registration: { scope: 'https://example.test/Project_Tracker/' },
+        skipWaiting,
+      }
+      new Function('self', source)(self)
+      return listeners
+    }
+
+    const legacyWorker = loadWorker(`
+      self.addEventListener('notificationclick', (event) => {
+        if (event.action && event.action !== 'continue') return
+        event.notification.close()
+      })
+    `)
+    const updatedWorker = loadWorker(timerServiceWorker)
+    let activeWorker = legacyWorker
+
+    await act(async () => {
+      let installation: Promise<void> | undefined
+      updatedWorker.get('install')?.({
+        waitUntil: (promise: Promise<void>) => { installation = promise },
+      })
+      await installation
+
+      if (shouldActivateUpdatedWorker) {
+        activeWorker = updatedWorker
+        let activation: Promise<void> | undefined
+        updatedWorker.get('activate')?.({
+          waitUntil: (promise: Promise<void>) => { activation = promise },
+        })
+        await activation
+      }
+    })
+
+    const workerNotificationClose = vi.fn()
+    await act(async () => {
+      let completion: Promise<void> | undefined
+      activeWorker.get('notificationclick')?.({
+        action: 'pause',
+        notification: {
+          data: { timerId: enabledTimer.id },
+          close: workerNotificationClose,
+        },
+        waitUntil: (promise: Promise<void>) => { completion = promise },
+      })
+      await completion
+      await Promise.resolve()
+    })
+
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.stopTimer).toHaveBeenCalledWith(enabledTimer.id)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(false)
+    expect(workerNotificationClose).toHaveBeenCalled()
+    expect(client.focus).not.toHaveBeenCalled()
+    expect(client.navigate).not.toHaveBeenCalled()
+    expect(focus).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
+    })
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
   })
 
   it('pauses the exact running Timer from an explicit service-worker Pause action during grace', async () => {

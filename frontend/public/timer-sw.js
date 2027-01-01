@@ -2,6 +2,14 @@ const CONTINUE_TIMER_MESSAGE = 'timer-check-in-continue'
 const PAUSE_TIMER_MESSAGE = 'timer-check-in-pause'
 const WINDOW_CLIENT_QUERY = { type: 'window', includeUncontrolled: true }
 
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting())
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim())
+})
+
 self.addEventListener('notificationclick', (event) => {
   if (!event.action) {
     event.notification.close()
