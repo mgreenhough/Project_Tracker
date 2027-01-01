@@ -19,6 +19,11 @@ interface TimerOut {
   updatedAt: string;
 }
 
+interface RunningTimerOut extends TimerOut {
+  projectTitle: string;
+  stepContent: string;
+}
+
 function rowToTimer(row: any): TimerOut {
   return {
     id: row.id,
@@ -33,6 +38,28 @@ function rowToTimer(row: any): TimerOut {
     updatedAt: row.updated_at,
   };
 }
+
+function rowToRunningTimer(row: any): RunningTimerOut {
+  return {
+    ...rowToTimer(row),
+    projectTitle: row.project_title,
+    stepContent: row.step_content,
+  };
+}
+
+// GET /timers/running — returns every running Timer with its work context
+router.get('/running', requireAuth, (_req: AuthRequest, res) => {
+  const rows = db.prepare(`
+    SELECT t.*, p.title AS project_title, s.content AS step_content
+    FROM timers t
+    JOIN projects p ON p.id = t.project_id
+    JOIN steps s ON s.id = t.step_id
+    WHERE t.is_running = 1
+    ORDER BY t.started_at ASC, t.id ASC
+  `).all();
+
+  res.json({ timers: (rows as any[]).map(rowToRunningTimer) });
+});
 
 // GET /timers?stepId= — returns all timers for a step
 router.get('/', requireAuth, (req: AuthRequest, res) => {
@@ -133,7 +160,7 @@ router.delete('/:id', requireAuth, (req: AuthRequest, res) => {
   res.status(204).send();
 });
 
-// POST /timers/:id/start — stop any running timers, then start this one
+// POST /timers/:id/start — start only this timer
 router.post('/:id/start', requireAuth, (req: AuthRequest, res) => {
   const id = req.params.id;
   if (typeof id !== 'string') {
@@ -142,29 +169,9 @@ router.post('/:id/start', requireAuth, (req: AuthRequest, res) => {
   }
   const now = new Date().toISOString();
   const startTimer = db.transaction((timerId: string, startedAt: string) => {
-    const existing = db.prepare(`SELECT * FROM timers WHERE id = ?`).get(timerId);
+    const existing = db.prepare(`SELECT * FROM timers WHERE id = ?`).get(timerId) as any;
     if (!existing) return null;
-
-    const runningTimers = db
-      .prepare(`SELECT * FROM timers WHERE is_running = 1`)
-      .all() as any[];
-    const nowTime = new Date(startedAt).getTime();
-
-    for (const timer of runningTimers) {
-      const additionalSeconds = Math.floor(
-        (nowTime - new Date(timer.started_at || startedAt).getTime()) / 1000
-      );
-      const newElapsed = timer.elapsed_seconds + additionalSeconds;
-
-      db.prepare(`
-        UPDATE timers SET
-          is_running = 0,
-          started_at = NULL,
-          elapsed_seconds = ?,
-          updated_at = ?
-        WHERE id = ?
-      `).run(newElapsed, startedAt, timer.id);
-    }
+    if (existing.is_running === 1) return [existing];
 
     db.prepare(`
       UPDATE timers SET
@@ -174,14 +181,7 @@ router.post('/:id/start', requireAuth, (req: AuthRequest, res) => {
       WHERE id = ?
     `).run(startedAt, startedAt, timerId);
 
-    const changedIds = Array.from(new Set([
-      ...runningTimers.map((timer) => timer.id),
-      timerId,
-    ]))
-    const placeholders = changedIds.map(() => '?').join(', ')
-    return db
-      .prepare(`SELECT * FROM timers WHERE id IN (${placeholders})`)
-      .all(...changedIds) as any[];
+    return db.prepare(`SELECT * FROM timers WHERE id = ?`).all(timerId) as any[];
   }).immediate;
 
   const changedTimers = startTimer(id, now);

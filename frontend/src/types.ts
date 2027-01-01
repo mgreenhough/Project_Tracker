@@ -27,6 +27,7 @@ export interface Tab {
 
 export interface Step {
   id: string
+  clientId?: string
   projectId: string
   content: string
   status: StepStatus
@@ -65,4 +66,8 @@ export interface Timer {
   checkInDisabled: boolean
   createdAt: string
   updatedAt: string
+  projectTitle?: string
+  stepContent?: string
 }
+
+export type TimerIdentity = Pick<Timer, 'id' | 'stepId'>

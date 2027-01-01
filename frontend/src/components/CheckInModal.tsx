@@ -1,7 +1,9 @@
 import { memo, useCallback } from 'react'
+import type { Timer } from '../types'
 
 interface CheckInModalProps {
   isOpen: boolean
+  timer: Timer | null
   formattedAwayTime: string
   onResume: () => void
   onSkip: () => void
@@ -9,6 +11,7 @@ interface CheckInModalProps {
 
 export const CheckInModal = memo(function CheckInModal({
   isOpen,
+  timer,
   formattedAwayTime,
   onResume,
   onSkip,
@@ -21,11 +24,20 @@ export const CheckInModal = memo(function CheckInModal({
     onSkip()
   }, [onSkip])
 
-  if (!isOpen) return null
+  if (!isOpen || !timer) return null
+
+  const project = timer.projectTitle ?? timer.projectId
+  const step = timer.stepContent ?? timer.stepId
+  const context = `${project} · ${step} · Timer ${timer.id}`
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="bg-gray-900 border-2 border-neon-orange rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl animate-slide-in">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Check-in for ${context}`}
+        className="bg-gray-900 border-2 border-neon-orange rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl animate-slide-in"
+      >
         <div className="flex items-center gap-3 mb-4">
           <span className="text-3xl">⏱</span>
           <h2 className="text-xl font-bold text-white">Timer Paused</h2>
@@ -34,6 +46,13 @@ export const CheckInModal = memo(function CheckInModal({
         <p className="text-gray-300 mb-4">
           Your timer has been automatically paused after the check-in interval.
         </p>
+
+        <div className="mb-4 rounded-lg border border-gray-800 bg-black/20 p-3 text-sm">
+          <p className="font-medium text-white">{project}</p>
+          <p className="mt-1 text-gray-300">{step}</p>
+          <p className="mt-2 font-mono text-xs text-neon-orange">Timer {timer.id}</p>
+          {timer.description && <p className="mt-1 text-xs text-gray-400">{timer.description}</p>}
+        </div>
 
         <div className="bg-black/30 rounded-lg p-4 mb-6">
           <div className="text-sm text-gray-400 mb-1">Time away:</div>

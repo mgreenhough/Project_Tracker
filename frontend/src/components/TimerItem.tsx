@@ -66,18 +66,18 @@ export const TimerItem = memo(function TimerItem({ timer, stepId, isAdmin }: Tim
 
   const handlePlayPause = useCallback(() => {
     if (timer.isRunning) {
-      stopTimerById(timer.id, stepId)
+      stopTimerById({ id: timer.id, stepId })
     } else {
-      startTimerById(timer.id, stepId)
+      startTimerById({ id: timer.id, stepId })
     }
   }, [timer.isRunning, timer.id, stepId, startTimerById, stopTimerById])
 
   const handleReset = useCallback(() => {
-    resetTimerById(timer.id, stepId)
+    resetTimerById({ id: timer.id, stepId })
   }, [timer.id, stepId, resetTimerById])
 
   const handleDelete = useCallback(() => {
-    removeTimer(timer.id, stepId)
+    void removeTimer({ id: timer.id, stepId })
   }, [timer.id, stepId, removeTimer])
 
   const handleDescriptionChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {

@@ -1,18 +1,24 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { checkInManager } from './checkInManager'
 import { useTimerStore } from '../store/useTimerStore'
+import type { Timer } from '../types'
 
 export function useCheckIn(options: { manageTimers?: boolean } = {}) {
   const { manageTimers = true } = options
+  const timers = useTimerStore((state) => state.timers)
+  const runningTimers = useTimerStore((state) => state.runningTimers)
   const runningTimerId = useTimerStore((state) => state.runningTimerId)
-  const runningTimer = useTimerStore((state) => {
-    if (!runningTimerId) return null
-    for (const timers of state.timers.values()) {
-      const timer = timers.find((candidate) => candidate.id === runningTimerId)
-      if (timer) return timer
+  const managedRunningTimers = useMemo(() => {
+    if (runningTimers.size > 0) return Array.from(runningTimers.values())
+    if (!runningTimerId) return []
+    const loadedRunningTimers: Timer[] = []
+    for (const stepTimers of timers.values()) {
+      for (const timer of stepTimers) {
+        if (timer.isRunning) loadedRunningTimers.push(timer)
+      }
     }
-    return null
-  })
+    return loadedRunningTimers
+  }, [runningTimers, runningTimerId, timers])
 
   const checkInState = useSyncExternalStore(
     checkInManager.subscribe,
@@ -22,14 +28,11 @@ export function useCheckIn(options: { manageTimers?: boolean } = {}) {
 
   useEffect(() => {
     if (!manageTimers) return
-    checkInManager.setRunningTimer(runningTimer)
-  }, [
-    manageTimers,
-    runningTimer?.id,
-    runningTimer?.stepId,
-    runningTimer?.isRunning,
-    runningTimer?.checkInDisabled,
-  ])
+    checkInManager.setRunningTimers(
+      managedRunningTimers,
+      Array.from(timers.values()).flat()
+    )
+  }, [manageTimers, managedRunningTimers, timers])
 
   useEffect(() => {
     if (!manageTimers) return
@@ -42,7 +45,8 @@ export function useCheckIn(options: { manageTimers?: boolean } = {}) {
     }
   }, [manageTimers])
 
-  const seconds = checkInState.awaySeconds
+  const pendingCheckIn = checkInState.pendingCheckIns[0] ?? null
+  const seconds = pendingCheckIn?.awaySeconds ?? 0
   const minutes = Math.floor(seconds / 60)
   const remainingSeconds = seconds % 60
   const formattedAwayTime = minutes > 0
@@ -53,7 +57,9 @@ export function useCheckIn(options: { manageTimers?: boolean } = {}) {
     preferences: checkInState.preferences,
     savePreferences: checkInManager.savePreferences,
     isCheckInPending: checkInState.isCheckInPending,
-    awaySeconds: checkInState.awaySeconds,
+    pendingCheckIn,
+    pendingCheckIns: checkInState.pendingCheckIns,
+    awaySeconds: seconds,
     formattedAwayTime,
     resumeTimer: checkInManager.resumeTimer,
     skipCheckIn: checkInManager.skipCheckIn,

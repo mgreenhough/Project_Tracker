@@ -309,7 +309,7 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
         >
           <div className="flex flex-col gap-1 mt-1">
             {steps.map((step) => (
-              <StepItem key={step.id} step={step} isAdmin={isAdmin} isProjectFront={isFront} onBringToFront={onBringToFront} />
+              <StepItem key={step.clientId ?? step.id} step={step} isAdmin={isAdmin} isProjectFront={isFront} onBringToFront={onBringToFront} />
             ))}
             {steps.length === 0 && (
               <span className="text-xs text-gray-600 italic py-1">No steps</span>

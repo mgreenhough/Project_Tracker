@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The Tab route tests authenticate with valid test credentials without depending on production secrets or unavailable local configuration.
 - [ ] All Tab route tests pass with their expected response statuses.

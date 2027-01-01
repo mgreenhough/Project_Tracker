@@ -131,7 +131,8 @@ vi.mock('@dnd-kit/utilities', () => ({
   CSS: { Transform: { toString: () => undefined } },
 }))
 
-vi.mock('../store/useTabStore', () => {
+vi.mock('../store/useTabStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../store/useTabStore')>()
   const state = {
     tabs: [
       { id: 'first', name: 'First', visibility: 'public' },
@@ -145,6 +146,7 @@ vi.mock('../store/useTabStore', () => {
     reorderTabs: tabReorder,
   }
   return {
+    ...actual,
     useTabStore: (selector: (value: typeof state) => unknown) => selector(state),
   }
 })
