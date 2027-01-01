@@ -94,10 +94,10 @@ jobs:
               git clone https://github.com/mgreenhough/Project_Tracker.git /opt/project-tracker
             fi
             cd /opt/project-tracker
-            echo "Pulling latest code..."
-            git reset --hard HEAD
+            echo "Syncing latest code..."
+            git fetch origin main
+            git reset --hard origin/main
             git clean -fd
-            git pull origin main
             cd backend
             echo "Installing dependencies..."
             npm install
