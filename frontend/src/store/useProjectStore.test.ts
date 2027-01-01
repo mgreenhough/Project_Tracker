@@ -53,6 +53,7 @@ function makeStep(overrides: Partial<Project['steps'][number]> = {}) {
 describe('Project due-date store', () => {
   beforeEach(() => {
     api.updateProjectApi.mockResolvedValue({ project: makeProject({ dueDate: '31/12/26' }) })
+    api.deleteProjectApi.mockReset()
     useProjectStore.setState({
       projects: [makeProject()],
       isAdmin: true,
@@ -96,5 +97,23 @@ describe('Project due-date store', () => {
     useProjectStore.getState().updateStep('project-1', 'step-1', { dueDate: '31/12/26' })
 
     expect(useProjectStore.getState().projects[0].steps[0].dueDate).toBe('31/12/26')
+  })
+
+  it('removes a Project only after deletion succeeds', async () => {
+    api.deleteProjectApi.mockResolvedValue(null)
+
+    await useProjectStore.getState().deleteProject('project-1')
+
+    expect(api.deleteProjectApi).toHaveBeenCalledWith('project-1')
+    expect(useProjectStore.getState().projects).toHaveLength(0)
+  })
+
+  it('restores a Project when deletion fails', async () => {
+    api.deleteProjectApi.mockRejectedValue(new Error('Delete failed'))
+
+    await useProjectStore.getState().deleteProject('project-1')
+
+    expect(useProjectStore.getState().projects).toEqual([makeProject()])
+    expect(useProjectStore.getState().error).toBe('Delete failed')
   })
 })

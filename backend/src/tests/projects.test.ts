@@ -93,4 +93,28 @@ describe('Project due dates', () => {
 
     expect(res.status).toBe(400)
   })
+
+  it('soft-deletes a Project and excludes it from reload', async () => {
+    const create = await request(app)
+      .post('/api/projects')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ title: 'Delete project' })
+
+    expect(create.status).toBe(201)
+
+    const remove = await request(app)
+      .delete(`/api/projects/${create.body.project.id}`)
+      .set('Authorization', `Bearer ${authToken}`)
+
+    expect(remove.status).toBe(204)
+
+    const reload = await request(app).get('/api/projects')
+    expect(reload.status).toBe(200)
+    expect(reload.body.projects.find((project: any) => project.id === create.body.project.id)).toBeUndefined()
+
+    const missing = await request(app)
+      .delete(`/api/projects/${create.body.project.id}`)
+      .set('Authorization', `Bearer ${authToken}`)
+    expect(missing.status).toBe(204)
+  })
 })

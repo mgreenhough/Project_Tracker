@@ -43,7 +43,7 @@ interface ProjectStoreActions {
   // Project actions
   addProject: (project: ProjectInput) => Promise<Project>
   updateProject: (id: string, updates: Partial<Omit<Project, 'id' | 'createdAt' | 'updatedAt'>>) => void
-  deleteProject: (id: string) => void
+  deleteProject: (id: string) => Promise<void>
   archiveProject: (id: string) => void
   dearchiveProject: (id: string) => void
   reorderProjects: (orderedIds: string[]) => Promise<void>
@@ -185,18 +185,27 @@ export const useProjectStore = create<ProjectStore>()(
         }
       },
 
-      deleteProject: (id) => {
-        set((state) => ({
-          projects: state.projects.map((p) =>
-            p.id === id ? { ...p, isDeleted: true, updatedAt: now() } : p
-          ),
-        }))
+      deleteProject: async (id) => {
+        const original = get().projects.find((p) => p.id === id)
+        if (!original) return
 
-        if (get().isAdmin) {
-          deleteProjectApi(id).catch((err: any) => {
-            console.error('[useProjectStore] deleteProject failed', err)
-            set({ error: err.message || 'Failed to delete project' })
-          })
+        if (!get().isAdmin) {
+          set((state) => ({ projects: state.projects.filter((p) => p.id !== id) }))
+          return
+        }
+
+        try {
+          await deleteProjectApi(id)
+          set((state) => ({
+            projects: state.projects.filter((p) => p.id !== id),
+            error: null,
+          }))
+        } catch (err: any) {
+          console.error('[useProjectStore] deleteProject failed', err)
+          set((state) => ({
+            projects: state.projects.map((p) => p.id === id ? original : p),
+            error: err.message || 'Failed to delete project',
+          }))
         }
       },
 
