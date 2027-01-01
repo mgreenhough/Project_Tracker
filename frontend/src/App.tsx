@@ -84,12 +84,20 @@ const MainLayout = memo(function MainLayout() {
 
   // Load tab total time when active tab changes
   useEffect(() => {
+    let cancelled = false
     if (activeTabId && isAdmin) {
       fetchTabTotalTime(activeTabId)
-        .then((data) => setTabTotalSeconds(data.totalSeconds))
-        .catch(() => setTabTotalSeconds(0))
+        .then((data) => {
+          if (!cancelled) setTabTotalSeconds(data.totalSeconds)
+        })
+        .catch(() => {
+          if (!cancelled) setTabTotalSeconds(0)
+        })
     } else {
       setTabTotalSeconds(0)
+    }
+    return () => {
+      cancelled = true
     }
   }, [activeTabId, isAdmin])
 
