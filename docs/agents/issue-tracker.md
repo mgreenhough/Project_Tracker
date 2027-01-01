@@ -1,30 +1,58 @@
-# Issue tracker: Local Markdown
+# Issue tracker: GitHub
 
-Issues and specs for this repo live as Markdown files in `.scratch/`. The local files are the source of truth; GitHub Issues are not used for project tracking.
+Issues and specs for this repo live as GitHub issues in `mgreenhough/Project_Tracker`. Use the `gh` CLI for all operations.
+
+Legacy `.scratch/` files are read-only migration sources. Do not create or update tickets there; GitHub is the source of truth.
 
 ## Conventions
 
-- One feature per directory: `.scratch/<feature-slug>/`
-- The feature spec is `.scratch/<feature-slug>/spec.md`
-- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`; do not combine tickets into one file.
-- Triage state is recorded as a `Status:` line near the top of each issue file, using the role strings in `triage-labels.md`.
-- Comments and conversation history append to the bottom of the file under a `## Comments` heading.
-- To direct an agent to work, give it the project-relative path to the relevant spec or issue file.
+- **Create an issue**: `gh issue create --title "..." --body-file <file>`.
+- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
+- **List issues**: `gh issue list --state open --json number,title,body,labels,comments` with appropriate `--label` and `--state` filters.
+- **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards.
+- **Blocking**: use GitHub's native issue dependencies. Add an edge with `gh issue create --blocked-by <n>,<n> ...` or `gh issue edit <child> --add-blocked-by <blocker>`.
+- **Count open blockers**: `gh issue view <n> --json blockedBy --jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`. Zero means startable.
+- **Comment on an issue**: `gh issue comment <number> --body-file <file>`.
+- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`.
+- **Close**: post the explanation with `gh issue comment <number> --body-file <file>`, then `gh issue close <number>`.
 
-## When a skill says “publish to the issue tracker”
+Infer the repo from `git remote -v`; `gh` does this automatically inside the clone. Before creating issues, verify the target with `gh repo view --json nameWithOwner`.
 
-Create a Markdown file under `.scratch/<feature-slug>/`, creating the feature directory if needed. Specs go in `spec.md`; implementation tickets go in the `issues/` subdirectory.
+## Spec implementation and pull requests
 
-## When a skill says “fetch the relevant ticket”
+**Implementation work closes through PRs: yes.**
 
-Read the referenced local file. The user will normally provide its path or issue number directly.
+For a spec with implementation tickets:
+
+1. Create one integration branch from `main`.
+2. After the first ticket merge, push the integration branch to `origin`.
+3. Open a draft PR targeting `main` with `gh pr create --draft --base main --head <integration-branch> --title "..." --body-file <file>`. Mark it as closing the spec and its implementation tickets.
+4. Push subsequent integration merges so the draft PR remains current.
+5. After all tickets and review findings are resolved, mark the PR ready with `gh pr ready <number>`. Do not separately close issues that the PR will close on merge.
+
+## Pull requests as a triage surface
+
+**PRs as a request surface: no.**
+
+When set to `yes`, external PRs run through the same labels and states as issues using the `gh pr` equivalents.
+
+GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
+
+## When a skill says "publish to the issue tracker"
+
+Create a GitHub issue.
+
+## When a skill says "fetch the relevant ticket"
+
+Read it using `gh issue view` as above.
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. The map is `.scratch/<effort>/map.md` with Notes / Decisions-so-far / Fog; each child decision is a separate file under `.scratch/<effort>/issues/`.
+Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
-- **Child ticket**: `.scratch/<effort>/issues/NN-<slug>.md`; a `Type:` line records `research`/`prototype`/`grilling`/`task`, and a `Status:` line records `claimed`/`resolved`.
-- **Blocking**: use a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every listed file is `resolved`.
-- **Frontier**: scan the issues directory for open, unblocked, unclaimed files; first by number wins.
-- **Claim**: set `Status: claimed` and save before starting work.
-- **Resolve**: append the answer under `## Answer`, set `Status: resolved`, then append a context pointer to the map's Decisions-so-far.
+- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body.
+- **Child ticket**: an issue linked to the map as a GitHub sub-issue, labelled `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, assign it to the driving dev.
+- **Blocking**: use native issue dependencies as above.
+- **Frontier query**: list the map's open children, drop any with an open blocker or assignee; first in map order wins.
+- **Claim**: `gh issue edit <n> --add-assignee @me`.
+- **Resolve**: comment with the answer, close the issue, then append a context pointer to the map's Decisions-so-far.
