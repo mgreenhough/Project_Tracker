@@ -38,7 +38,11 @@ vi.mock('@dnd-kit/core', async () => {
       children: ReactNode
       onDragStart: (event: { active: { id: string } }) => void
       onDragOver: (event: { active: { id: string }; over: { id: string } }) => void
-      onDragEnd: (event: { active: { id: string }; over: { id: string } | null }) => void
+      onDragEnd: (event: {
+        active: { id: string }
+        over: { id: string } | null
+        collisions: Array<{ id: string; data: { projectDragSlot: number } }>
+      }) => void
       onDragCancel?: (event: { active: { id: string }; over: null }) => void
     }) => {
       const active = { id: 'first' }
@@ -65,21 +69,29 @@ vi.mock('@dnd-kit/core', async () => {
         React.createElement('button', {
           'data-testid': 'simulate-drag-end',
           onClick: () => {
-            onDragEnd({ active, over })
+            onDragEnd({
+              active,
+              over,
+              collisions: [{ id: over.id, data: { projectDragSlot: 1 } }],
+            })
             dragState.setActiveId(null)
           },
         }),
         React.createElement('button', {
           'data-testid': 'simulate-drag-end-outside',
           onClick: () => {
-            onDragEnd({ active, over: null })
+            onDragEnd({ active, over: null, collisions: [] })
             dragState.setActiveId(null)
           },
         }),
         React.createElement('button', {
           'data-testid': 'simulate-drag-end-on-source',
           onClick: () => {
-            onDragEnd({ active, over: active })
+            onDragEnd({
+              active,
+              over: active,
+              collisions: [{ id: active.id, data: { projectDragSlot: 0 } }],
+            })
             dragState.setActiveId(null)
           },
         }),
@@ -309,6 +321,22 @@ describe('tile drag previews', () => {
     expect(getTileOrder(container, '[data-project-id]', 'data-project-id')).toEqual(['second', 'first'])
     expect(screen.queryByTestId('drag-overlay')).toBeNull()
     expect(onReorder).toHaveBeenCalledWith(['second', 'first'])
+  })
+
+  it('commits the final collision slot rather than an earlier Project preview', () => {
+    const onReorder = vi.fn()
+    const { container } = render(
+      <ProjectStack projects={projectFixtures()} isAdmin onReorder={onReorder} />
+    )
+
+    fireEvent.click(screen.getByTestId('simulate-drag-start'))
+    fireEvent.click(screen.getByTestId('simulate-drag-over'))
+    expect(getTileOrder(container, '[data-project-id]', 'data-project-id')).toEqual(['second', 'first'])
+
+    fireEvent.click(screen.getByTestId('simulate-drag-end-on-source'))
+
+    expect(getTileOrder(container, '[data-project-id]', 'data-project-id')).toEqual(['first', 'second'])
+    expect(onReorder).not.toHaveBeenCalled()
   })
 
   it('does not commit a Project reorder when returned to its original position', () => {

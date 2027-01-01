@@ -8,8 +8,11 @@ import {
   useSensors,
   type DragEndEvent,
   type DragStartEvent,
+  type DragMoveEvent,
   type DragOverEvent,
   type DragCancelEvent,
+  type CollisionDetection,
+  type ClientRect,
   DragOverlay,
 } from '@dnd-kit/core'
 import {
@@ -25,6 +28,41 @@ import { ProjectCard } from './ProjectCard'
 import type { Project } from '../types'
 
 const ZOOM_STORAGE_KEY = 'project-stack-zoom'
+const PROJECT_DRAG_SLOT = 'projectDragSlot'
+const HORIZONTAL_AMBIGUITY = 8
+
+type ProjectDragLayout = {
+  activeId: string
+  activeIndex: number
+  stackRect: ClientRect
+  targets: Array<{ id: string; rect: ClientRect }>
+}
+
+function isOutsideStack(rect: ClientRect, stackRect: ClientRect): boolean {
+  return rect.right <= stackRect.left
+    || rect.left >= stackRect.right
+    || rect.bottom <= stackRect.top
+    || rect.top >= stackRect.bottom
+}
+
+function getProjectDragSlot(layout: ProjectDragLayout, collisionRect: ClientRect): number {
+  let slot = 0
+
+  for (const target of layout.targets) {
+    if (target.id === layout.activeId) continue
+
+    const deltaX = collisionRect.left - target.rect.left
+    if (Math.abs(deltaX) <= HORIZONTAL_AMBIGUITY) {
+      const deltaY = collisionRect.top - target.rect.top
+      if (deltaY === 0) return layout.activeIndex
+      if (deltaY > 0) slot += 1
+    } else if (deltaX > 0) {
+      slot += 1
+    }
+  }
+
+  return slot
+}
 
 function getStoredZoom(): number {
   try {
@@ -147,6 +185,7 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
   const [activeId, setActiveId] = useState<string | null>(null)
   const [orderedProjects, setOrderedProjects] = useState<Project[]>(projects)
   const dragStartProjects = useRef<Project[]>(projects)
+  const dragStartLayout = useRef<ProjectDragLayout | null>(null)
   const [frontProjectId, setFrontProjectId] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const lastPinchDist = useRef<number | null>(null)
@@ -195,7 +234,6 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
   const overlap = zoom * maxOverlap
 
   const activeProject = activeId ? orderedProjects.find((p) => p.id === activeId) : null
-  const activeIndex = activeId ? orderedProjects.findIndex((p) => p.id === activeId) : -1
 
   const handleWheel = useCallback((e: WheelEvent) => {
     if (e.ctrlKey || e.metaKey) {
@@ -275,50 +313,88 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
     })
   )
 
-  const handleDragStart = useCallback((event: DragStartEvent) => {
-    dragStartProjects.current = orderedProjects
-    setActiveId(event.active.id as string)
-  }, [orderedProjects])
+  const collisionDetection = useCallback<CollisionDetection>((args) => {
+    const layout = dragStartLayout.current
+    if (!layout) return closestCenter(args)
+    if (isOutsideStack(args.collisionRect, layout.stackRect)) return []
 
-  const handleDragOver = useCallback((event: DragOverEvent) => {
-    const { active, over } = event
-    if (over && active.id !== over.id) {
-      setOrderedProjects((items) => {
-        const oldIndex = items.findIndex((p) => p.id === active.id)
-        const newIndex = items.findIndex((p) => p.id === over.id)
-        if (oldIndex === -1 || newIndex === -1) return items
-        return arrayMove(items, oldIndex, newIndex)
-      })
-    }
+    const slot = getProjectDragSlot(layout, args.collisionRect)
+    const target = layout.targets[slot]
+    return target ? [{ id: target.id, data: { [PROJECT_DRAG_SLOT]: slot } }] : []
   }, [])
 
-  const handleDragEnd = useCallback((event: DragEndEvent) => {
-    const { active, over } = event
-    const startProjects = dragStartProjects.current
+  const updatePreview = useCallback((slot: number) => {
+    const layout = dragStartLayout.current
+    if (!layout) return
 
-    if (over) {
-      const oldIndex = startProjects.findIndex((project) => project.id === active.id)
-      const newIndex = startProjects.findIndex((project) => project.id === over.id)
-      if (oldIndex >= 0 && newIndex >= 0) {
-        const reordered = arrayMove(startProjects, oldIndex, newIndex)
-        setOrderedProjects(reordered)
-        if (oldIndex !== newIndex) {
-          onReorder(reordered.map((project) => project.id))
-        }
-      } else {
-        setOrderedProjects(startProjects)
+    setOrderedProjects(arrayMove(dragStartProjects.current, layout.activeIndex, slot))
+  }, [])
+
+  const clearDragState = useCallback(() => {
+    dragStartLayout.current = null
+    setActiveId(null)
+  }, [])
+
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    const activeId = event.active.id as string
+    const activeIndex = orderedProjects.findIndex((project) => project.id === activeId)
+    const stackRect = containerRef.current?.getBoundingClientRect()
+    const cardRects = new Map<string, ClientRect>()
+    containerRef.current?.querySelectorAll('[data-project-card]').forEach((element) => {
+      const id = element.getAttribute('data-project-id')
+      if (id) cardRects.set(id, element.getBoundingClientRect())
+    })
+    const targets = orderedProjects.flatMap((project) => {
+      const rect = cardRects.get(project.id)
+      return rect ? [{ id: project.id, rect }] : []
+    })
+
+    dragStartProjects.current = orderedProjects
+    dragStartLayout.current = stackRect && activeIndex >= 0
+      ? { activeId, activeIndex, stackRect, targets }
+      : null
+    setActiveId(activeId)
+  }, [orderedProjects])
+
+  const handleDragMove = useCallback((event: DragMoveEvent) => {
+    const slot = event.collisions?.[0]?.data?.[PROJECT_DRAG_SLOT]
+    if (typeof slot === 'number') {
+      updatePreview(slot)
+    } else {
+      setOrderedProjects(dragStartProjects.current)
+    }
+  }, [updatePreview])
+
+  const handleDragOver = useCallback((event: DragOverEvent) => {
+    const { over } = event
+    if (!over) return
+
+    const newIndex = dragStartProjects.current.findIndex((project) => project.id === over.id)
+    if (newIndex >= 0) updatePreview(newIndex)
+  }, [updatePreview])
+
+  const handleDragEnd = useCallback((event: DragEndEvent) => {
+    const startProjects = dragStartProjects.current
+    const layout = dragStartLayout.current
+    const slot = event.collisions?.[0]?.data?.[PROJECT_DRAG_SLOT]
+
+    if (layout && typeof slot === 'number') {
+      const reordered = arrayMove(startProjects, layout.activeIndex, slot)
+      setOrderedProjects(reordered)
+      if (layout.activeIndex !== slot) {
+        onReorder(reordered.map((project) => project.id))
       }
     } else {
       setOrderedProjects(startProjects)
     }
 
-    setActiveId(null)
-  }, [onReorder])
+    clearDragState()
+  }, [clearDragState, onReorder])
 
   const handleDragCancel = useCallback((_event: DragCancelEvent) => {
     setOrderedProjects(dragStartProjects.current)
-    setActiveId(null)
-  }, [])
+    clearDragState()
+  }, [clearDragState])
 
   return (
     <div className="relative">
@@ -341,8 +417,9 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
       </div>
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={collisionDetection}
         onDragStart={handleDragStart}
+        onDragMove={handleDragMove}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
@@ -390,10 +467,7 @@ export const ProjectStack = memo(function ProjectStack({ projects, isAdmin, onRe
             <div
               className="flex-shrink-0"
               style={{
-                marginLeft: activeIndex === 0 ? 0 : -overlap,
-                marginTop: activeIndex * -52,
                 zIndex: 100,
-                transform: 'scale(1.05)',
                 boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
                 cursor: 'grabbing',
               }}

@@ -116,4 +116,29 @@ describe('Project due-date store', () => {
     expect(useProjectStore.getState().projects).toEqual([makeProject()])
     expect(useProjectStore.getState().error).toBe('Delete failed')
   })
+
+  it('updates and persists every priority after a Project reorder', async () => {
+    useProjectStore.setState({
+      projects: [
+        makeProject({ id: 'first', priorityIndex: 0 }),
+        makeProject({ id: 'second', priorityIndex: 1 }),
+        makeProject({ id: 'third', priorityIndex: 2 }),
+      ],
+      isAdmin: true,
+    })
+
+    await useProjectStore.getState().reorderProjects(['third', 'first', 'second'])
+
+    expect(useProjectStore.getState().projects.map((project) => project.id)).toEqual([
+      'third',
+      'first',
+      'second',
+    ])
+    expect(useProjectStore.getState().projects.map((project) => project.priorityIndex)).toEqual([0, 1, 2])
+    expect(api.updateProjectApi.mock.calls).toEqual([
+      ['third', { priorityIndex: 0 }],
+      ['first', { priorityIndex: 1 }],
+      ['second', { priorityIndex: 2 }],
+    ])
+  })
 })
