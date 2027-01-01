@@ -4,7 +4,9 @@
 
 ### WORKFLOW
 
-- Create and edit files LOCALLY > Push to github > Actions deploy code to front and back ends!
+- Create and edit files LOCALLY on an integration branch.
+- After the first ticket merge, push the integration branch to GitHub and open a draft PR linking its spec and tickets. Keep the branch pushed as later work merges.
+- After review, mark the PR ready. Merging to `main` triggers Actions deployment to the front and back ends.
 
 
 ### SERVER
@@ -16,11 +18,11 @@
 
 ### Issue tracker
 
-Issues and specs live as Markdown files under `.scratch/`; point agents to the project-relative file path. See `docs/agents/issue-tracker.md`.
+Issues and specs live in GitHub Issues in `mgreenhough/Project_Tracker`; use the `gh` CLI and native sub-issue/blocking relationships. Legacy `.scratch/` files are migration sources, not the active tracker. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Record triage state with a `Status:` line using `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, or `wontfix`. See `docs/agents/triage-labels.md`.
+Use the GitHub labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
