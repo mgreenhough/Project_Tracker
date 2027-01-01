@@ -1,29 +1,35 @@
 # Make Timer transitions consistent and honor Check-in settings
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
 
-Migrated from GitHub issue #1. This local spec is the source of truth.
+> **Superseded in part (2026-12-30):** Every ticket in `.scratch/multiple-concurrent-timers/issues/` is authoritative wherever this spec or its outstanding tickets conflict with or duplicate concurrent-Timer work. This includes the global single-running-Timer invariant, automatic pausing when another Timer starts, single-running outcomes from concurrent starts, and tests asserting those behaviors.
+>
+> The independent elapsed-time and lifecycle-identity refactors in tickets 01 and 02 are also superseded: those tickets are marked `wontfix` for independent implementation, and their useful target-scoped goals are incorporated into concurrent-Timer ticket 01. Ticket 03, repairing Tab-test authentication, is independent and is not superseded.
+>
+> Non-conflicting lifecycle reconciliation, failure recovery, Check-in, notification, and away-time requirements remain in force alongside the newer spec. Superseded clauses are retained only as implementation history.
+
+Migrated from GitHub issue #1. This local spec records the original lifecycle work and its implementation history, subject to the supersession notice above.
 
 ## Problem Statement
 
-People using Timers can see inconsistent state when one Timer replaces another: the frontend and backend each apply lifecycle transitions, but the backend returns only the requested Timer. A failed or delayed response can leave the frontend showing a state that does not match persisted state. The backend also performs the stop/start transition as separate database operations, so its global single-running-Timer rule is not atomic.
+People using Timers can see inconsistent state when the frontend and backend each apply lifecycle transitions but a failed or delayed response leaves the frontend showing state that does not match persisted state. Each lifecycle transition must remain target-scoped and preserve every other Timer's independent running state and elapsed time.
 
 The per-Timer Check-in disabled setting is presented as allowing a Timer to run continuously, but Check-in behavior does not currently honor that setting. Check-in timing, grace-period state, preferences, browser notifications/storage, and Timer coordination are difficult to exercise through focused tests, and the frontend has no test runner.
 
 ## Solution
 
-Make the backend the canonical owner of the global single-running-Timer invariant. Perform start transitions atomically and return every Timer changed by the transition. Keep the existing caller-facing Timer store and Check-in hook seams, but deepen their implementations so the frontend reconciles authoritative results, reports failures, and Check-in behavior honors the per-Timer setting.
+Make the backend the canonical owner of independent per-Timer lifecycle state. Perform each start transition atomically, leave other running Timers untouched, and return the requested/current record. Keep the existing caller-facing Timer store and Check-in hook seams, but deepen their implementations so the frontend merges authoritative results without dropping unrelated running Timers, reports failures, and Check-in behavior honors the per-Timer setting.
 
 Move Check-in policy, preferences, and browser effects into a focused module coordinated by the existing hook. Add minimal frontend Vitest support and focused frontend/backend tests that exercise the agreed behavior through the existing seams.
 
 ## User Stories
 
 1. As an administrator, I want to start a Timer on a Step, so that time tracking begins for the work I selected.
-2. As an administrator, I want starting a Timer to pause any other running Timer, so that only one Timer runs across the application.
-3. As a person using Timers, I want the previously running Timer's elapsed time preserved when another Timer starts, so that recorded work is not lost.
-4. As a person using Timers, I want the newly started Timer and every Timer paused by that transition reflected together in the frontend, so that the view matches the persisted state.
-5. As a person using Timers, I want the backend to perform stopping the previous Timer and starting the requested Timer atomically, so that concurrent starts cannot leave multiple Timers running.
+2. As an administrator, I want starting a Timer to leave every other running Timer active, so that overlapping work can be recorded independently.
+3. As a person using Timers, I want every previously running Timer's banked elapsed time and active-segment start preserved when another Timer starts, so that recorded work is not lost or restarted.
+4. As a person using Timers, I want the newly started Timer merged into frontend state without removing unrelated running Timers, so that the view matches the persisted state.
+5. As a person using Timers, I want each backend start to be atomic and target-scoped, so that concurrent starts persist every requested running Timer.
 6. As an administrator, I want to stop a running Timer and preserve its elapsed time, so that I can pause work without losing the recorded duration.
 7. As an administrator, I want to reset a Timer and stop it, so that I can restart time tracking from zero.
 8. As a person using Timers, I want the frontend to reconcile lifecycle changes from the backend's returned Timer records, so that all affected Timer state is updated after a successful operation.
@@ -48,8 +54,8 @@ Move Check-in policy, preferences, and browser effects into a focused module coo
 
 - Keep the existing `useTimerStore` actions as the caller-facing Timer lifecycle interface. Deepen their implementation for start, stop, reset, elapsed-time transitions, optimistic updates, authoritative reconciliation, and failure recovery.
 - Keep the existing `useCheckIn` hook as the caller-facing Check-in interface. Delegate Check-in policy, preference persistence, and browser effects to a focused in-process module behind that hook.
-- The backend owns the canonical global invariant that at most one Timer may be running. A start operation must atomically stop running Timers and start the requested Timer.
-- A successful start operation returns every Timer changed by the transition. The frontend applies all returned records to its loaded Timer state; no cross-browser push or polling is added.
+- The backend owns canonical independent per-Timer lifecycle state. A start operation atomically starts only the requested Timer, leaves all others untouched, and is an idempotent no-op when that Timer is already running.
+- A successful start operation returns the requested/current Timer record. The frontend merges all returned records into loaded Timer state and its canonical running collection without treating the response as an application-wide snapshot; no cross-browser push or polling is added.
 - On a failed lifecycle operation, the frontend refreshes authoritative Timer state and surfaces an explicit error instead of treating an optimistic snapshot as canonical.
 - `Check-in disabled` is a per-Timer behavior, not a cosmetic setting. When enabled it suppresses Check-in prompts and their automatic pause. A change while running takes effect immediately: disabling cancels pending Check-in effects, and re-enabling begins a fresh interval. A Timer already paused remains paused until the person chooses resume or skip; a new interval begins only once it is running again.
 - Preserve the existing Check-in interval and grace-period rules, notification-click behavior, resume/skip choices, and optional away-time inclusion.
@@ -60,8 +66,8 @@ Move Check-in policy, preferences, and browser effects into a focused module coo
 ## Testing Decisions
 
 - Good tests exercise externally observable Timer and Check-in behavior through the existing interfaces, and assert returned/persisted Timer state, visible errors, and Check-in outcomes rather than private helper structure.
-- Test Timer lifecycle behavior through `useTimerStore` actions with controlled persistence responses: starting a second Timer updates both affected records; stop and reset preserve their expected elapsed-time behavior; a failed mutation refreshes canonical state and reports an error.
-- Test the Timer HTTP route through its existing request seam with Vitest and Supertest: the start transition is atomic, the global invariant holds after concurrent starts, and the response includes every changed Timer.
+- Test Timer lifecycle behavior through `useTimerStore` actions with controlled persistence responses: starting a second Timer preserves the first and merges the returned record; stop and reset preserve their expected target-scoped elapsed-time behavior; a failed mutation refreshes canonical state and reports an error.
+- Test the Timer HTTP route through its existing request seam with Vitest and Supertest: each start transition is atomic, concurrent starts retain every requested running Timer, already-running starts are idempotent, and the response contains the requested/current record.
 - Test Check-in behavior through the `useCheckIn` seam using a controlled clock and browser effects: the configured interval and grace period, notification click, pause, resume with and without away time, skip remaining paused, and preference persistence.
 - Test `Check-in disabled` both before and during a running Check-in cycle: no prompt or automatic pause while disabled; disabling cancels pending effects; re-enabling starts a fresh interval; and changing the setting does not silently resume an already-paused Timer.
 - Prior art: the backend already uses Vitest and Supertest for route tests, including tab behavior. There are no Timer route tests yet, and the frontend currently has no test runner.

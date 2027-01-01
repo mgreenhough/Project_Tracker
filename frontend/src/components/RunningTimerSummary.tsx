@@ -1,57 +1,46 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useProjectStore } from '../store/useProjectStore'
 import { useTimerStore } from '../store/useTimerStore'
+import type { Timer } from '../types'
 
 interface RunningTimerSummaryProps {
   isAdmin: boolean
 }
 
-export const RunningTimerSummary = memo(function RunningTimerSummary({ isAdmin }: RunningTimerSummaryProps) {
-  const runningTimerId = useTimerStore((state) => state.runningTimerId)
-  const [lastRunningTimerId, setLastRunningTimerId] = useState<string | null>(null)
-  const timerId = runningTimerId ?? lastRunningTimerId
-  const timer = useTimerStore((state) => {
-    if (!timerId) return null
-    for (const timers of state.timers.values()) {
-      const activeTimer = timers.find((candidate) => candidate.id === timerId)
-      if (activeTimer) return activeTimer
-    }
-    return null
-  })
+interface TimerSummaryCardProps extends RunningTimerSummaryProps {
+  timer: Timer
+}
+
+const TimerSummaryCard = memo(function TimerSummaryCard({ timer, isAdmin }: TimerSummaryCardProps) {
   const project = useProjectStore((state) =>
-    timer ? state.projects.find((candidate) => candidate.id === timer.projectId) : undefined
+    state.projects.find((candidate) => candidate.id === timer.projectId)
   )
   const startTimerById = useTimerStore((state) => state.startTimerById)
   const stopTimerById = useTimerStore((state) => state.stopTimerById)
   const getTimerDisplayTime = useTimerStore((state) => state.getTimerDisplayTime)
-  const [displayTime, setDisplayTime] = useState(() =>
-    timer ? getTimerDisplayTime(timer.id, timer.stepId) : '00:00:00'
-  )
+  const [displayTime, setDisplayTime] = useState(() => getTimerDisplayTime(timer.id, timer.stepId))
 
   useEffect(() => {
-    if (runningTimerId) setLastRunningTimerId(runningTimerId)
-  }, [runningTimerId])
-
-  useEffect(() => {
-    if (!timer) return
     const updateDisplayTime = () => setDisplayTime(getTimerDisplayTime(timer.id, timer.stepId))
     updateDisplayTime()
     if (!timer.isRunning) return
     const intervalId = setInterval(updateDisplayTime, 1000)
     return () => clearInterval(intervalId)
-  }, [getTimerDisplayTime, timer, timer?.id, timer?.stepId])
-
-  if (!timer) return null
+  }, [getTimerDisplayTime, timer])
 
   const step = project?.steps.find((candidate) => candidate.id === timer.stepId)
-  const workContext = [project?.title, step?.content].filter(Boolean).join(' · ')
+  const workContext = [
+    project?.title ?? timer.projectTitle,
+    step?.content ?? timer.stepContent,
+  ].filter(Boolean).join(' · ')
+  const displayContext = workContext || timer.description || `Timer ${timer.id}`
   const isRunning = timer.isRunning
 
   return (
     <section
-      aria-label={isRunning ? 'Running timer' : 'Paused timer'}
+      aria-label={`${isRunning ? 'Running' : 'Paused'} timer: ${displayContext}`}
       data-running={isRunning}
-      className={`flex min-w-0 max-w-full items-center gap-3 rounded-lg border px-3 py-2 motion-reduce:animate-none ${
+      className={`flex min-w-0 w-full max-w-full items-center gap-3 rounded-lg border px-3 py-2 motion-reduce:animate-none sm:w-80 ${
         isRunning
           ? 'border-neon-green/50 bg-neon-green/10 text-neon-green motion-safe:animate-pulse'
           : 'border-gray-700 bg-gray-900/80 text-gray-400'
@@ -61,7 +50,7 @@ export const RunningTimerSummary = memo(function RunningTimerSummary({ isAdmin }
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide">{isRunning ? 'Running' : 'Paused'}</span>
-          <time aria-label="Elapsed time" className="shrink-0 font-mono text-sm font-bold tabular-nums">
+          <time aria-label={`Elapsed time for ${displayContext}`} className="shrink-0 font-mono text-sm font-bold tabular-nums">
             {displayTime}
           </time>
         </div>
@@ -78,14 +67,79 @@ export const RunningTimerSummary = memo(function RunningTimerSummary({ isAdmin }
         <button
           type="button"
           onClick={() => isRunning
-            ? stopTimerById(timer.id, timer.stepId)
-            : startTimerById(timer.id, timer.stepId)}
-          aria-label={isRunning ? 'Pause timer' : 'Continue timer'}
+            ? stopTimerById({ id: timer.id, stepId: timer.stepId })
+            : startTimerById({ id: timer.id, stepId: timer.stepId })}
+          aria-label={`${isRunning ? 'Pause' : 'Continue'} timer: ${displayContext}`}
           className="shrink-0 rounded-md border border-current/40 px-2 py-1 text-xs font-medium hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
         >
           {isRunning ? 'Pause' : 'Continue'}
         </button>
       )}
     </section>
+  )
+})
+
+export const RunningTimerSummary = memo(function RunningTimerSummary({ isAdmin }: RunningTimerSummaryProps) {
+  const runningTimers = useTimerStore((state) => state.runningTimers)
+  const lifecycleError = useTimerStore((state) => state.error)
+  const loadRunningTimers = useTimerStore((state) => state.loadRunningTimers)
+  const [lastRunningTimerId, setLastRunningTimerId] = useState<string | null>(null)
+  const orderedRunningTimers = useMemo(() => Array.from(runningTimers.values()).sort((a, b) => {
+    const startedAtOrder = (a.startedAt ?? '').localeCompare(b.startedAt ?? '')
+    return startedAtOrder || a.id.localeCompare(b.id)
+  }), [runningTimers])
+  const currentRunningTimerId = orderedRunningTimers[orderedRunningTimers.length - 1]?.id ?? null
+  const hasRunningTimers = orderedRunningTimers.length > 0
+  const pausedTimer = useTimerStore((state) => {
+    if (hasRunningTimers || !lastRunningTimerId) return null
+    for (const timers of state.timers.values()) {
+      const timer = timers.find((candidate) => candidate.id === lastRunningTimerId && !candidate.isRunning)
+      if (timer) return timer
+    }
+    return null
+  })
+
+  useEffect(() => {
+    if (!isAdmin) return
+
+    const refreshRunningTimers = () => void loadRunningTimers()
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshRunningTimers()
+    }
+
+    refreshRunningTimers()
+    window.addEventListener('focus', refreshRunningTimers)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.removeEventListener('focus', refreshRunningTimers)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [isAdmin, loadRunningTimers])
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setLastRunningTimerId(null)
+    } else if (currentRunningTimerId) {
+      setLastRunningTimerId(currentRunningTimerId)
+    }
+  }, [currentRunningTimerId, isAdmin])
+
+  const summaryTimers = !isAdmin
+    ? []
+    : hasRunningTimers ? orderedRunningTimers : pausedTimer ? [pausedTimer] : []
+
+  return (
+    <>
+      {isAdmin && lifecycleError && (
+        <p role="alert" className="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-xs text-red-300">{lifecycleError}</p>
+      )}
+      {summaryTimers.length > 0 && (
+        <div className="flex min-w-0 max-w-full flex-wrap items-stretch gap-3 sm:justify-end">
+          {summaryTimers.map((timer) => (
+            <TimerSummaryCard key={timer.id} timer={timer} isAdmin={isAdmin} />
+          ))}
+        </div>
+      )}
+    </>
   )
 })

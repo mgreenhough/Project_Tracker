@@ -47,13 +47,19 @@ describe('Tab store', () => {
     expect(useTabStore.getState().activeTabId).toBe('general')
   })
 
-  it('keeps a valid remembered Tab and falls back when it no longer exists', async () => {
+  it('opens on Top Deck even when a different valid Tab was remembered', async () => {
     useTabStore.getState().setActiveTabId('work')
-    await useTabStore.getState().loadTabs()
-    expect(useTabStore.getState().activeTabId).toBe('work')
 
-    useTabStore.getState().setActiveTabId('deleted-tab')
     await useTabStore.getState().loadTabs()
+
+    expect(useTabStore.getState().activeTabId).toBe('top-deck')
+  })
+
+  it('falls back to Top Deck when the remembered Tab no longer exists', async () => {
+    useTabStore.getState().setActiveTabId('deleted-tab')
+
+    await useTabStore.getState().loadTabs()
+
     expect(useTabStore.getState().activeTabId).toBe('top-deck')
   })
 

@@ -23,6 +23,8 @@ interface TabStoreActions {
 
 type TabStore = TabStoreState & TabStoreActions
 
+export const isTopDeckTab = (tab: Pick<Tab, 'name'>) => tab.name.trim().toLowerCase() === 'top deck'
+
 export const useTabStore = create<TabStore>()(
   persist(
     (set, get) => ({
@@ -45,9 +47,11 @@ export const useTabStore = create<TabStore>()(
           const currentActiveId = get().activeTabId
           const tabIds = new Set(tabs.map((t) => t.id))
           if (tabs.length > 0) {
-            if (!currentActiveId || !tabIds.has(currentActiveId)) {
-              const topDeck = tabs.find((tab) => tab.name.trim().toLowerCase() === 'top deck')
-              set({ activeTabId: topDeck?.id ?? tabs[0].id })
+            const topDeck = tabs.find(isTopDeckTab)
+            if (topDeck) {
+              set({ activeTabId: topDeck.id })
+            } else if (!currentActiveId || !tabIds.has(currentActiveId)) {
+              set({ activeTabId: tabs[0].id })
             }
           } else {
             set({ activeTabId: null })
