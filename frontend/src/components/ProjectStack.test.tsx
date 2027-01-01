@@ -203,6 +203,27 @@ describe('ProjectStack horizontal drag placement', () => {
     expect(onReorder).toHaveBeenCalledWith(['second', 'first', 'third'])
   })
 
+  it.each(['first', 'second', 'third'])(
+    'retains the %s Project slot at full overlap without vertical movement',
+    (activeId) => {
+      projectRects.first = { left: 0, top: 104, width: 320, height: 400 }
+      projectRects.second = { left: 0, top: 52, width: 320, height: 100 }
+      projectRects.third = { left: 0, top: 0, width: 320, height: 100 }
+      const { container, handle, onReorder } = renderStack(activeId)
+      const clientY = projectRects[activeId].top + 26
+
+      startDrag(handle, activeId, 40, clientY)
+      moveDrag(44, clientY)
+
+      expect(order(container)).toEqual(['first', 'second', 'third'])
+
+      dropDrag(44, clientY)
+
+      expect(onReorder).not.toHaveBeenCalled()
+      expect(order(container)).toEqual(['first', 'second', 'third'])
+    }
+  )
+
   it('restores the original order when dropped outside the stack', () => {
     const { container, handle, onReorder } = renderStack()
 
