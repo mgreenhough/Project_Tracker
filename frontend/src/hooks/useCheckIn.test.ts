@@ -88,6 +88,10 @@ class FakeNotification {
   readonly options?: NotificationOptions
 
   constructor(title: string, options?: NotificationOptions) {
+    const actions = (options as NotificationOptions & { actions?: unknown[] } | undefined)?.actions
+    if (actions?.length) {
+      throw new TypeError('Notification actions require a service worker registration')
+    }
     this.title = title
     this.options = options
     notifications.push(this)
@@ -202,7 +206,7 @@ describe('Check-in behavior', () => {
     expect(api.stopTimer).toHaveBeenCalledWith('timer-a')
   })
 
-  it('offers Continue Timer and keeps the existing running Timer active when clicked during grace', async () => {
+  it('focuses Tracker from a fallback notification-body click without continuing the Timer', async () => {
     const enabledTimer = { ...timer, checkInDisabled: false }
     useTimerStore.setState({
       timers: new Map([['step-a', [enabledTimer]]]),
@@ -219,37 +223,29 @@ describe('Check-in behavior', () => {
     expect(notifications).toHaveLength(1)
     expect(notifications[0].title).toBe('Continue Timer')
     expect(notifications[0].options?.body).toContain('Continue Timer')
-    expect((notifications[0].options as NotificationOptions & {
-      actions: Array<{ action: string; title: string }>
-    }).actions).toContainEqual({
-      action: 'continue',
-      title: 'Continue Timer',
-      icon: '/favicon.svg',
-    })
+    expect(notifications[0].options).not.toHaveProperty('actions')
 
-    act(() => {
+    await act(async () => {
       notifications[0].onclick?.(new MouseEvent('click'))
+      await Promise.resolve()
     })
     expect(notifications[0].close).toHaveBeenCalled()
     expect(result.current.isCheckInPending).toBe(false)
-    expect(focus).not.toHaveBeenCalled()
+    expect(focus).toHaveBeenCalledTimes(1)
     expect(open).not.toHaveBeenCalled()
     expect(window.location.href).toBe(initialHref)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
     })
-    expect(api.stopTimer).not.toHaveBeenCalled()
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.stopTimer).toHaveBeenCalledWith(enabledTimer.id)
     expect(api.startTimer).not.toHaveBeenCalled()
-    expect(useTimerStore.getState().runningTimerId).toBe('timer-a')
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
-    })
-    expect(notifications).toHaveLength(2)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(false)
+    expect(result.current.pendingCheckIn?.timer.id).toBe(enabledTimer.id)
   })
 
-  it('routes simultaneous fallback notifications to their exact Timers during grace', async () => {
+  it('labels simultaneous fallback notifications with their exact Timer identities', async () => {
     const { timerA, timerB } = makeTimerPair(
       { projectTitle: 'Project Alpha', stepContent: 'Step Alpha' },
       { projectTitle: 'Project Beta', stepContent: 'Step Beta' }
@@ -265,8 +261,7 @@ describe('Check-in behavior', () => {
       ]),
       runningTimerId: timerA.id,
     })
-    mockStopTimerResponses([timerA, timerB], 1830)
-    const { result } = renderHook(() => useCheckIn())
+    renderHook(() => useCheckIn())
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
@@ -286,36 +281,9 @@ describe('Check-in behavior', () => {
     })
     expect(notificationB.options?.body).toContain('Project Beta')
     expect(notificationB.options?.body).toContain('Step Beta')
-
-    act(() => {
-      notificationA.onclick?.(new MouseEvent('click'))
-    })
-
-    expect(notificationA.close).toHaveBeenCalled()
-    expect(notificationB.close).not.toHaveBeenCalled()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
-    })
-
-    expect(api.stopTimer).toHaveBeenCalledTimes(1)
-    expect(api.stopTimer).toHaveBeenCalledWith(timerB.id)
-    expect(api.startTimer).not.toHaveBeenCalled()
-    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(true)
-    expect(useTimerStore.getState().timers.get('step-b')?.[0]?.isRunning).toBe(false)
-    expect(result.current.pendingCheckIn?.timer.id).toBe(timerB.id)
-    expect(notificationB.close).not.toHaveBeenCalled()
-
-    act(() => result.current.skipCheckIn(timerB.id))
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(28 * 60 * 1000)
-    })
-
-    expect(notifications).toHaveLength(3)
-    expect(notifications[2].options?.data).toEqual({ timerId: timerA.id })
-    expect(api.stopTimer).toHaveBeenCalledTimes(1)
   })
 
-  it('resumes only the Check-in-paused Timer from its notification', async () => {
+  it('does not resume a Check-in-paused Timer from a fallback notification-body click', async () => {
     const enabledTimer = { ...timer, checkInDisabled: false }
     useTimerStore.setState({
       timers: new Map([['step-a', [enabledTimer]]]),
@@ -332,14 +300,6 @@ describe('Check-in behavior', () => {
     expect(result.current.isCheckInPending).toBe(true)
     expect(useTimerStore.getState().runningTimerId).toBeNull()
 
-    api.startTimer.mockResolvedValue({
-      timers: [{
-        ...enabledTimer,
-        elapsedSeconds: 1835,
-        isRunning: true,
-        startedAt: new Date().toISOString(),
-      }],
-    })
     const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     const initialHref = window.location.href
@@ -349,14 +309,15 @@ describe('Check-in behavior', () => {
     })
 
     expect(notifications[0].close).toHaveBeenCalled()
-    expect(focus).not.toHaveBeenCalled()
+    expect(focus).toHaveBeenCalledTimes(1)
     expect(open).not.toHaveBeenCalled()
     expect(window.location.href).toBe(initialHref)
-    expect(api.updateTimer).toHaveBeenCalledWith('timer-a', { elapsedSeconds: 1835 })
-    expect(api.startTimer).toHaveBeenCalledWith('timer-a')
+    expect(api.updateTimer).not.toHaveBeenCalled()
+    expect(api.startTimer).not.toHaveBeenCalled()
+    expect(result.current.pendingCheckIn?.timer.id).toBe(enabledTimer.id)
     expect(useTimerStore.getState().timers.get('step-a')?.[0]).toMatchObject({
-      elapsedSeconds: 1835,
-      isRunning: true,
+      elapsedSeconds: 1830,
+      isRunning: false,
     })
   })
 
@@ -622,7 +583,10 @@ describe('Check-in behavior', () => {
     })
 
     expect(showNotification).toHaveBeenCalledWith('Continue Timer', expect.objectContaining({
-      actions: [{ action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' }],
+      actions: [
+        { action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' },
+        { action: 'pause', title: 'Pause Timer', icon: '/favicon.svg' },
+      ],
       data: { timerId: 'timer-a' },
     }))
 
@@ -639,6 +603,138 @@ describe('Check-in behavior', () => {
     expect(focus).not.toHaveBeenCalled()
     expect(open).not.toHaveBeenCalled()
     expect(window.location.href).toBe(initialHref)
+  })
+
+  it('pauses the exact running Timer from an explicit service-worker Pause action during grace', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimers: new Map([[enabledTimer.id, enabledTimer]]),
+      runningTimerId: enabledTimer.id,
+    })
+    const close = vi.fn()
+    const registration = {
+      showNotification: vi.fn(async () => undefined),
+      getNotifications: vi.fn(async () => [{ close }]),
+    }
+    let messageHandler: ((event: MessageEvent) => void) | undefined
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn(async () => registration),
+        addEventListener: vi.fn((type: string, handler: (event: MessageEvent) => void) => {
+          if (type === 'message') messageHandler = handler
+        }),
+        removeEventListener: vi.fn(),
+      },
+    })
+    const { result } = renderHook(() => useCheckIn())
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const initialHref = window.location.href
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
+    })
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-pause', timerId: 'stale-timer' },
+      }))
+      await Promise.resolve()
+    })
+    expect(api.stopTimer).not.toHaveBeenCalled()
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(true)
+
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-pause', timerId: enabledTimer.id },
+      }))
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32 * 60 * 1000)
+    })
+
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.stopTimer).toHaveBeenCalledWith(enabledTimer.id)
+    expect(api.startTimer).not.toHaveBeenCalled()
+    expect(result.current.isCheckInPending).toBe(false)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(false)
+    expect(registration.getNotifications).toHaveBeenCalledWith({
+      tag: 'timer-check-in:timer-a',
+    })
+    expect(close).toHaveBeenCalled()
+    expect(registration.showNotification).toHaveBeenCalledTimes(1)
+    expect(registration.showNotification).toHaveBeenCalledWith('Continue Timer', expect.objectContaining({
+      actions: [
+        { action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' },
+        { action: 'pause', title: 'Pause Timer', icon: '/favicon.svg' },
+      ],
+      data: { timerId: enabledTimer.id },
+    }))
+    expect(focus).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(window.location.href).toBe(initialHref)
+  })
+
+  it('keeps an automatically paused Timer paused and acknowledges its Check-in from an explicit Pause action', async () => {
+    const enabledTimer = { ...timer, checkInDisabled: false }
+    useTimerStore.setState({
+      timers: new Map([['step-a', [enabledTimer]]]),
+      runningTimers: new Map([[enabledTimer.id, enabledTimer]]),
+      runningTimerId: enabledTimer.id,
+    })
+    const close = vi.fn()
+    const registration = {
+      showNotification: vi.fn(async () => undefined),
+      getNotifications: vi.fn(async () => [{ close }]),
+    }
+    let messageHandler: ((event: MessageEvent) => void) | undefined
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn(async () => registration),
+        addEventListener: vi.fn((type: string, handler: (event: MessageEvent) => void) => {
+          if (type === 'message') messageHandler = handler
+        }),
+        removeEventListener: vi.fn(),
+      },
+    })
+    const { result } = renderHook(() => useCheckIn())
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const initialHref = window.location.href
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 2 * 60 * 1000 + 5000)
+    })
+    expect(result.current.pendingCheckIn?.timer.id).toBe(enabledTimer.id)
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-pause', timerId: enabledTimer.id },
+      }))
+      await Promise.resolve()
+    })
+
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.startTimer).not.toHaveBeenCalled()
+    expect(result.current.isCheckInPending).toBe(false)
+    expect(useTimerStore.getState().timers.get('step-a')?.[0]?.isRunning).toBe(false)
+    expect(close).toHaveBeenCalled()
+    expect(focus).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(window.location.href).toBe(initialHref)
+
+    await act(async () => {
+      messageHandler?.(new MessageEvent('message', {
+        data: { type: 'timer-check-in-pause', timerId: enabledTimer.id },
+      }))
+      await Promise.resolve()
+    })
+    expect(api.stopTimer).toHaveBeenCalledTimes(1)
+    expect(api.startTimer).not.toHaveBeenCalled()
   })
 
   it('resumes only the owned pending Timer from a service-worker action', async () => {

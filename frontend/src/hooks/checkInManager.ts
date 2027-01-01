@@ -5,6 +5,7 @@ const CHECK_IN_KEY = 'timer-check-in-preferences'
 const GRACE_PERIOD_MS = 2 * 60 * 1000
 const NOTIFICATION_TAG_PREFIX = 'timer-check-in'
 const CONTINUE_TIMER_MESSAGE = 'timer-check-in-continue'
+const PAUSE_TIMER_MESSAGE = 'timer-check-in-pause'
 
 const getNotificationTag = (timerId: string) => `${NOTIFICATION_TAG_PREFIX}:${timerId}`
 
@@ -279,7 +280,13 @@ class CheckInManager {
       requireInteraction: true,
       tag: getNotificationTag(timerId),
       data: { timerId },
-      actions: [{ action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' }],
+    }
+    const serviceWorkerOptions = {
+      ...options,
+      actions: [
+        { action: 'continue', title: 'Continue Timer', icon: '/favicon.svg' },
+        { action: 'pause', title: 'Pause Timer', icon: '/favicon.svg' },
+      ],
     } as NotificationOptions & { actions: Array<{ action: string; title: string; icon?: string }> }
 
     if ('serviceWorker' in navigator) {
@@ -287,7 +294,7 @@ class CheckInManager {
         const registration = await navigator.serviceWorker.getRegistration()
         if (registration) {
           if (this.timerStates.get(timerId) !== state || !state.gracePeriodTimeout) return
-          await registration.showNotification('Continue Timer', options)
+          await registration.showNotification('Continue Timer', serviceWorkerOptions)
           this.notificationRegistrations.set(timerId, registration)
           return
         }
@@ -301,12 +308,11 @@ class CheckInManager {
       const notification = new Notification('Continue Timer', options)
       this.notifications.set(timerId, notification)
       notification.onclick = () => {
-        void this.handleNotificationClick(timerId).finally(() => {
-          notification.close()
-          if (this.notifications.get(timerId) === notification) {
-            this.notifications.delete(timerId)
-          }
-        })
+        window.focus()
+        notification.close()
+        if (this.notifications.get(timerId) === notification) {
+          this.notifications.delete(timerId)
+        }
       }
     } catch {
       // The in-app Check-in remains available when browser notifications fail.
@@ -318,8 +324,11 @@ class CheckInManager {
 
     this.serviceWorkerMessageHandler = (event: MessageEvent) => {
       const data = event.data as { type?: unknown; timerId?: unknown } | null
-      if (data?.type === CONTINUE_TIMER_MESSAGE && typeof data.timerId === 'string') {
+      if (typeof data?.timerId !== 'string') return
+      if (data.type === CONTINUE_TIMER_MESSAGE) {
         void this.handleNotificationClick(data.timerId)
+      } else if (data.type === PAUSE_TIMER_MESSAGE) {
+        void this.pauseTimer(data.timerId)
       }
     }
     navigator.serviceWorker.addEventListener('message', this.serviceWorkerMessageHandler)
@@ -340,6 +349,20 @@ class CheckInManager {
       this.dismissNotification(timerId)
       this.scheduleNextCheckIn(timerId)
     }
+  }
+
+  private async pauseTimer(timerId: string) {
+    const state = this.timerStates.get(timerId)
+    if (!state) return
+
+    const currentTimer = this.findStoredTimer(timerId, state.timer.stepId)
+    const hadPending = Boolean(state.pending)
+    this.clearPending(timerId)
+    this.timerStates.delete(timerId)
+    if (hadPending) this.publishPendingState()
+    if (!currentTimer?.isRunning) return
+
+    await useTimerStore.getState().stopTimerById({ id: timerId, stepId: state.timer.stepId })
   }
 
   private startAwayInterval(timerId: string) {
