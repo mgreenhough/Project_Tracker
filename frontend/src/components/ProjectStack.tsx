@@ -55,7 +55,8 @@ function getProjectDragSlot(layout: ProjectDragLayout, collisionRect: ClientRect
     if (Math.abs(deltaX) <= HORIZONTAL_AMBIGUITY) {
       const deltaY = collisionRect.top - target.rect.top
       if (deltaY === 0) return layout.activeIndex
-      if (deltaY > 0) slot += 1
+      // Project top edges decrease toward the end of the resting stack.
+      if (deltaY < 0) slot += 1
     } else if (deltaX > 0) {
       slot += 1
     }
