@@ -18,5 +18,6 @@ December tickets 01 and 05 remain NEEDS_INFO
 2. cursor hover over task status says "hold point", should say "Underway"
 3. Unable to start task timer until task "underway" (terminology from issue  2 above), should propmt user to mark task "underway" instead of failing silently.
 4. Tile moves not persistent. CHECK (may have resolved after issue fix above 30/12/26)
+5. Add scroll/middle button press and hold to drag horizontal scroll
 
-4. Grill: add project tile widening and "reset" button (per tile OR all tiles on tab?) to enable widening for better vision of tasks with long text. Might not (probably not?) work well on mobile. could be desktop only?
+x. Grill: add project tile widening and "reset" button (per tile OR all tiles on tab?) to enable widening for better vision of tasks with long text. Might not (probably not?) work well on mobile. could be desktop only?

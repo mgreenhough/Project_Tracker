@@ -8,7 +8,7 @@ Source: `.scratch/ISSUES.md`, item 5, 2026-12-30
 
 ## Report
 
-> Project drag and drop is unpredictable and not consistent. The moves should be based PURELY on the horizontal position based on the left hand side of each project. If moved between two projects it should split them and land in between.
+> Project drag and drop is unpredictable and not consistent. The moves should be based PURELY on the horizontal position based on the left hand side of each project tile. If moved between two projects it should split them and land in between.
 
 ## Comments
 
