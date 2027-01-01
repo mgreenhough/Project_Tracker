@@ -186,8 +186,7 @@ export const useProjectStore = create<ProjectStore>()(
       },
 
       deleteProject: async (id) => {
-        const original = get().projects.find((p) => p.id === id)
-        if (!original) return
+        if (!get().projects.some((p) => p.id === id)) return
 
         if (!get().isAdmin) {
           set((state) => ({ projects: state.projects.filter((p) => p.id !== id) }))
@@ -202,10 +201,7 @@ export const useProjectStore = create<ProjectStore>()(
           }))
         } catch (err: any) {
           console.error('[useProjectStore] deleteProject failed', err)
-          set((state) => ({
-            projects: state.projects.map((p) => p.id === id ? original : p),
-            error: err.message || 'Failed to delete project',
-          }))
+          set({ error: err.message || 'Failed to delete project' })
         }
       },
 
