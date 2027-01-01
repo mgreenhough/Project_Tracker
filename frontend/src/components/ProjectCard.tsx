@@ -1,4 +1,5 @@
 import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import {
   DndContext,
   closestCenter,
@@ -158,31 +159,47 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
     })
   }, [project.id, steps, addStep])
 
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const deleteTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
+  const deleteButtonRef = useRef<HTMLButtonElement>(null)
+  const deleteDialogRef = useRef<HTMLDivElement>(null)
 
-  const handleDeleteClick = useCallback(() => {
-    if (!confirmDelete) {
-      setConfirmDelete(true)
-      deleteTimeoutRef.current = setTimeout(() => {
-        setConfirmDelete(false)
-      }, 3000)
-    } else {
-      if (deleteTimeoutRef.current) {
-        clearTimeout(deleteTimeoutRef.current)
-      }
-      deleteProject(project.id)
-      setConfirmDelete(false)
-    }
-  }, [confirmDelete, deleteProject, project.id])
-
-  useEffect(() => {
-    return () => {
-      if (deleteTimeoutRef.current) {
-        clearTimeout(deleteTimeoutRef.current)
-      }
-    }
+  const handleDeleteClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    setIsDeleteDialogOpen(true)
   }, [])
+
+  const handleDeleteCancel = useCallback(() => {
+    setIsDeleteDialogOpen(false)
+    deleteButtonRef.current?.focus()
+  }, [])
+
+  const handleDeleteDialogKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      handleDeleteCancel()
+      return
+    }
+
+    if (event.key !== 'Tab') return
+
+    const buttons = deleteDialogRef.current?.querySelectorAll('button')
+    if (!buttons || buttons.length === 0) return
+
+    const firstButton = buttons[0]
+    const lastButton = buttons[buttons.length - 1]
+    if (event.shiftKey && document.activeElement === firstButton) {
+      event.preventDefault()
+      lastButton.focus()
+    } else if (!event.shiftKey && document.activeElement === lastButton) {
+      event.preventDefault()
+      firstButton.focus()
+    }
+  }, [handleDeleteCancel])
+
+  const handleDeleteConfirm = useCallback(() => {
+    setIsDeleteDialogOpen(false)
+    void deleteProject(project.id)
+  }, [deleteProject, project.id])
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -213,9 +230,23 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
     }
   }, [steps, project.id, reorderSteps])
 
+  const deleteButton = (
+    <button
+      ref={deleteButtonRef}
+      type="button"
+      onClick={handleDeleteClick}
+      className="text-xs transition-colors px-3 py-2 rounded active:bg-white/5 ml-auto tap-active text-gray-500 active:text-neon-red"
+      title="Delete project"
+      aria-label="Delete project"
+    >
+      ×
+    </button>
+  )
+
   return (
-    <div
-      className={`
+    <>
+      <div
+        className={`
         relative w-[320px] rounded-xl pt-1 pr-4 pb-4 pl-4 flex flex-col gap-3
         border-2 transition-all duration-200 animate-fade-in
         ${
@@ -336,16 +367,7 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
           >
             Archive
           </button>
-          <button
-            type="button"
-            onClick={requireFront(handleDeleteClick)}
-            className={`text-xs transition-colors px-3 py-2 rounded active:bg-white/5 ml-auto tap-active ${
-              confirmDelete ? 'text-neon-red bg-neon-red/10 animate-pulse' : 'text-gray-500 active:text-neon-red'
-            }`}
-            title={confirmDelete ? 'Click again to confirm delete' : 'Delete project'}
-          >
-            {confirmDelete ? '!' : '×'}
-          </button>
+          {deleteButton}
         </div>
       )}
       {isAdmin && isArchived && (
@@ -358,18 +380,48 @@ export const ProjectCard = memo(function ProjectCard({ project, isAdmin, isArchi
           >
             De-archive
           </button>
-          <button
-            type="button"
-            onClick={requireFront(handleDeleteClick)}
-            className={`text-xs transition-colors px-3 py-2 rounded active:bg-white/5 ml-auto tap-active ${
-              confirmDelete ? 'text-neon-red bg-neon-red/10 animate-pulse' : 'text-gray-500 active:text-neon-red'
-            }`}
-            title={confirmDelete ? 'Click again to confirm delete' : 'Delete project'}
-          >
-            {confirmDelete ? '!' : '×'}
-          </button>
+          {deleteButton}
         </div>
       )}
-    </div>
+      </div>
+      {isDeleteDialogOpen && createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm animate-fade-in"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div
+            ref={deleteDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Delete ${project.title}`}
+            onKeyDown={handleDeleteDialogKeyDown}
+            className="bg-gray-900 border-2 border-neon-red rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl animate-slide-in"
+          >
+            <h2 className="text-xl font-bold text-white mb-4">Delete Project?</h2>
+            <p className="text-gray-300 mb-6">
+              Are you sure you want to delete <strong className="text-white">{project.title}</strong>?
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                autoFocus
+                onClick={handleDeleteCancel}
+                className="px-4 py-2 bg-gray-800 text-gray-300 border border-gray-700 rounded-lg font-medium active:bg-gray-700 transition-colors tap-active"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteConfirm}
+                className="px-4 py-2 bg-neon-red/20 text-neon-red border border-neon-red/40 rounded-lg font-medium active:bg-neon-red/30 transition-colors tap-active"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </>
   )
 })
